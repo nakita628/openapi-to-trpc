@@ -18,7 +18,7 @@
   },
   "devDependencies": {
     "@textlint-rule/textlint-rule-no-unmatched-pair": "2.0.4",
-    "cspell": "10.5.2",
+    "cspell": "10.6.0",
     "markdownlint-cli2": "0.24.2",
     "secretlint": "14.1.0",
     "textlint": "16.1.3",
