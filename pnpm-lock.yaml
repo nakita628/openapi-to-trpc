@@ -217,10 +217,10 @@ importers:
     dependencies:
       '@trpc/client':
         specifier: ^11.29.5
-        version: 11.36.2(@trpc/server@11.36.2(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)
+        version: 11.36.3(@trpc/server@11.36.3(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)
       '@trpc/server':
         specifier: ^11.29.5
-        version: 11.36.2(@types/ws@8.18.2)(typescript@7.0.2)
+        version: 11.36.3(@types/ws@8.18.2)(typescript@7.0.2)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -270,10 +270,10 @@ importers:
         version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@trpc/client':
         specifier: ^11.29.5
-        version: 11.36.2(@trpc/server@11.36.2(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)
+        version: 11.36.3(@trpc/server@11.36.3(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)
       '@trpc/server':
         specifier: ^11.29.5
-        version: 11.36.2(@types/ws@8.18.2)(typescript@7.0.2)
+        version: 11.36.3(@types/ws@8.18.2)(typescript@7.0.2)
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.11
@@ -1560,14 +1560,14 @@ packages:
   '@textlint/utils@16.1.3':
     resolution: {integrity: sha512-9ZU/rfeuqa7/BIACLsCa69kk1h2+mXQAKXZXl9vZOjBvqihgYXB/nZFvhEuUex7nOZZZ2tpHS2FnqbpdZ82KaA==}
 
-  '@trpc/client@11.36.2':
-    resolution: {integrity: sha512-/8GFx2nFNoCdVTuKRuFn7vahBlcxg8+zCQ7IcfzRywYt3wNo0Y+pWLSBaF6FaZN1VGCn8tmjFH/69jvbvuKQAw==}
+  '@trpc/client@11.36.3':
+    resolution: {integrity: sha512-kddSGp67goYu/4LYA2QK7a+laekX8t9a30OOoLyc17Ds9AOKvUt4+c86OvQ02JheSxSLmqv/YLXNM3V4LaBLtA==}
     peerDependencies:
-      '@trpc/server': 11.36.2
+      '@trpc/server': 11.36.3
       typescript: '>=5.7.2'
 
-  '@trpc/server@11.36.2':
-    resolution: {integrity: sha512-yMBIZpgOqOQFFojAEvBhIrQqonmc56cQ+VCGVgDHu2iHiEnqu77Yv373KHJbQv/4F25RbECQSNKjRWpcZYC71g==}
+  '@trpc/server@11.36.3':
+    resolution: {integrity: sha512-o9BzA+SIImH1q8XGrRyqYBPq+LP46JChsEPqttx21v+fdFsCHhqZuEuQ/yf/GWG9GCCA88CY53ZUyQhVKcsQNQ==}
     peerDependencies:
       '@types/aws-lambda': '*'
       '@types/express': '*'
@@ -2389,8 +2389,8 @@ packages:
   flat-cache@6.1.23:
     resolution: {integrity: sha512-f++BY9pTk+983xK1FLzlLpmM0i0z+jHmx3QESGkURMXujQZz1k5wzwX6hjnQ8goaD0B+sYnDK1yZ6MTyZfUaqA==}
 
-  flatted@3.5.1:
-    resolution: {integrity: sha512-qzp88St5qssOkS6hnWEvsFqE6SGoQtamMc6ghNo2s2idGn3rvHl/mdmLKQr5egZeVcqHfVCXtPoY+DP0flzPTg==}
+  flatted@3.6.0:
+    resolution: {integrity: sha512-1Szo+c/GCm/cKBovrfT0Wpqw7fiqZg/xzlZtLtvWlYyvT4zUGZTS8Qo3sXPQ0nWqMg3N4nEFL2Ukzrjnsopwbg==}
 
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
@@ -4292,12 +4292,12 @@ snapshots:
 
   '@textlint/utils@16.1.3': {}
 
-  '@trpc/client@11.36.2(@trpc/server@11.36.2(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)':
+  '@trpc/client@11.36.3(@trpc/server@11.36.3(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)':
     dependencies:
-      '@trpc/server': 11.36.2(@types/ws@8.18.2)(typescript@7.0.2)
+      '@trpc/server': 11.36.3(@types/ws@8.18.2)(typescript@7.0.2)
       typescript: 7.0.2
 
-  '@trpc/server@11.36.2(@types/ws@8.18.2)(typescript@7.0.2)':
+  '@trpc/server@11.36.3(@types/ws@8.18.2)(typescript@7.0.2)':
     dependencies:
       typescript: 7.0.2
     optionalDependencies:
@@ -4574,7 +4574,7 @@ snapshots:
     dependencies:
       '@vitest/utils': 5.1.1
       fflate: 0.8.3
-      flatted: 3.5.1
+      flatted: 3.6.0
       pathe: 2.0.3
       sirv: 3.0.2
       tinyrainbow: 3.2.0
@@ -4587,7 +4587,7 @@ snapshots:
     dependencies:
       '@vitest/utils': 5.1.1
       fflate: 0.8.3
-      flatted: 3.5.1
+      flatted: 3.6.0
       pathe: 2.0.3
       sirv: 3.0.2
       tinyrainbow: 3.2.0
@@ -4883,7 +4883,7 @@ snapshots:
       cspell-glob: 10.5.2
       cspell-io: 10.5.2
       cspell-lib: 10.5.2
-      flatted: 3.5.1
+      flatted: 3.6.0
       semver: 7.8.6
       tinyglobby: 0.2.17
 
@@ -5015,10 +5015,10 @@ snapshots:
   flat-cache@6.1.23:
     dependencies:
       cacheable: 2.5.0
-      flatted: 3.5.1
+      flatted: 3.6.0
       hookified: 1.15.1
 
-  flatted@3.5.1: {}
+  flatted@3.6.0: {}
 
   fsevents@2.3.3:
     optional: true
