@@ -217,10 +217,10 @@ importers:
     dependencies:
       '@trpc/client':
         specifier: ^11.29.5
-        version: 11.36.3(@trpc/server@11.36.3(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)
+        version: 11.36.4(@trpc/server@11.36.4(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)
       '@trpc/server':
         specifier: ^11.29.5
-        version: 11.36.3(@types/ws@8.18.2)(typescript@7.0.2)
+        version: 11.36.4(@types/ws@8.18.2)(typescript@7.0.2)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -270,10 +270,10 @@ importers:
         version: 4.2.0(effect@4.2.0)(redis@6.4.0)
       '@trpc/client':
         specifier: ^11.29.5
-        version: 11.36.3(@trpc/server@11.36.3(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)
+        version: 11.36.4(@trpc/server@11.36.4(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)
       '@trpc/server':
         specifier: ^11.29.5
-        version: 11.36.3(@types/ws@8.18.2)(typescript@7.0.2)
+        version: 11.36.4(@types/ws@8.18.2)(typescript@7.0.2)
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.11
@@ -1560,14 +1560,14 @@ packages:
   '@textlint/utils@16.1.4':
     resolution: {integrity: sha512-V2YipSwf94TmY61gwZId6Au1C2uZCsKPC8LmDPLK5ajg4MJpA1pX61Q6dyhU0lJMh58/A8uUJAIKVgY6i6fgWg==}
 
-  '@trpc/client@11.36.3':
-    resolution: {integrity: sha512-kddSGp67goYu/4LYA2QK7a+laekX8t9a30OOoLyc17Ds9AOKvUt4+c86OvQ02JheSxSLmqv/YLXNM3V4LaBLtA==}
+  '@trpc/client@11.36.4':
+    resolution: {integrity: sha512-VA9zcvHLKJHGg0VacDltINjiUyAhhK5f0nxbT1PTZdKubnN++zzGiW6w9JcnZ9ku6nith2gcODYAzCfGHavd3g==}
     peerDependencies:
-      '@trpc/server': 11.36.3
+      '@trpc/server': 11.36.4
       typescript: '>=5.7.2'
 
-  '@trpc/server@11.36.3':
-    resolution: {integrity: sha512-o9BzA+SIImH1q8XGrRyqYBPq+LP46JChsEPqttx21v+fdFsCHhqZuEuQ/yf/GWG9GCCA88CY53ZUyQhVKcsQNQ==}
+  '@trpc/server@11.36.4':
+    resolution: {integrity: sha512-1jT1v923ouyz9lECZXdDJc9hveSDPvkfP9xx+lp/ciEtBVFtwOXHnomfK1/hToOLzxrxrVpresWnDHzcd3nvJA==}
     peerDependencies:
       '@types/aws-lambda': '*'
       '@types/express': '*'
@@ -4295,12 +4295,12 @@ snapshots:
 
   '@textlint/utils@16.1.4': {}
 
-  '@trpc/client@11.36.3(@trpc/server@11.36.3(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)':
+  '@trpc/client@11.36.4(@trpc/server@11.36.4(@types/ws@8.18.2)(typescript@7.0.2))(typescript@7.0.2)':
     dependencies:
-      '@trpc/server': 11.36.3(@types/ws@8.18.2)(typescript@7.0.2)
+      '@trpc/server': 11.36.4(@types/ws@8.18.2)(typescript@7.0.2)
       typescript: 7.0.2
 
-  '@trpc/server@11.36.3(@types/ws@8.18.2)(typescript@7.0.2)':
+  '@trpc/server@11.36.4(@types/ws@8.18.2)(typescript@7.0.2)':
     dependencies:
       typescript: 7.0.2
     optionalDependencies:
