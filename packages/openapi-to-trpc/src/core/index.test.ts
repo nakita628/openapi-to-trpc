@@ -411,6 +411,31 @@ export const appRouter = t.router({
     },
   )
 
+  it('keeps a router in the file named as expected once all but letters and digits are ignored', async () => {
+    spec(['/v1.0/items', '/.well-known/keys'])
+    await generate()
+    expect(list()).toStrictEqual(['index.ts', 'v10.ts', 'well-known.ts'])
+    // A second holder of each router, which comes first in the directory.
+    fs.copyFileSync(path.join(routes(), 'v10.ts'), path.join(routes(), 'a-copy.ts'))
+    fs.copyFileSync(path.join(routes(), 'well-known.ts'), path.join(routes(), 'b-copy.ts'))
+    implement('v10.ts')
+    implement('well-known.ts')
+    fs.renameSync(path.join(routes(), 'v10.ts'), path.join(routes(), 'v1.0.ts'))
+    fs.renameSync(path.join(routes(), 'well-known.ts'), path.join(routes(), '.well-known.ts'))
+    await generate()
+    expect(list()).toStrictEqual([
+      '.well-known.ts',
+      'a-copy.ts',
+      'b-copy.ts',
+      'index.ts',
+      'v1.0.ts',
+    ])
+    expect(read('index.ts')).toContain("import { v10Router } from './v1.0'")
+    expect(read('index.ts')).toContain("import { wellKnownRouter } from './.well-known'")
+    expect(read('v1.0.ts')).toContain(".query(() => 'live')")
+    expect(read('.well-known.ts')).toContain(".query(() => 'live')")
+  })
+
   it('takes no file for a router file by its name alone', async () => {
     fs.mkdirSync(routes())
     const helper = "import { initTRPC } from '@trpc/server'\n\nexport const t = initTRPC.create()\n"
