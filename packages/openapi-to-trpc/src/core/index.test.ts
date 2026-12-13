@@ -48,6 +48,30 @@ describe('makeFiles', () => {
   })
 })
 
+describe('makeFiles input', () => {
+  it('takes a null JSON schema on a request body for no body', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.0.0',
+        info: { title: 'Body', version: '1' },
+        paths: {
+          '/items': {
+            post: {
+              parameters: [{ name: 'q', in: 'query', schema: { type: 'string' } }],
+              // A document can say `schema: null`; the type of oas-truth cannot.
+              requestBody: { content: { 'application/json': { schema: null as never } } },
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+        },
+      },
+      config({}),
+    )
+    const code = files.find((file) => file.path.endsWith('routes/items.ts'))?.code ?? ''
+    expect(code).toContain('postItems:t.procedure.input(z.object({q:z.string().exactOptional()}))')
+  })
+})
+
 describe('makeFiles components', () => {
   const openapi = {
     openapi: '3.2.0',

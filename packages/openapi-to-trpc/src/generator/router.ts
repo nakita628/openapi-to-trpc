@@ -1,4 +1,4 @@
-import { schemaRefToName } from 'oas-truth'
+import { isRecord, schemaRefToName } from 'oas-truth'
 import type {
   OpenAPI,
   Operation,
@@ -157,9 +157,13 @@ function makeOutput(openapi: OpenAPI, responses: Operation['responses']) {
     .find((schema) => schema !== undefined)
 }
 
+/**
+ * The schema of the JSON media type, if it has one. A document can say `schema: null` for a
+ * media type without a schema, which the type does not show: that is no schema.
+ */
 function jsonSchema(content: RequestBody['content']): Schema | undefined {
   const media = Object.entries(content ?? {}).find(([type]) => /\bjson\b/u.test(type))?.[1]
-  return media && 'schema' in media ? media.schema : undefined
+  return media && 'schema' in media && isRecord(media.schema) ? media.schema : undefined
 }
 
 /** `users` for `/users/{id}`, `userProfiles` for `/user-profiles`, `root` for `/` or `/{id}`. */
