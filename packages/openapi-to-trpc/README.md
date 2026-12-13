@@ -189,7 +189,7 @@ With an `<input>` the CLI generates from that document; without one it runs a co
 import { defineConfig } from 'openapi-to-trpc'
 
 export default defineConfig({
-  // OpenAPI spec file (.yaml, .json, or .tsp)
+  // OpenAPI spec file (.yaml, .json, or .tsp), or the http(s) URL of an OpenAPI document
   input: 'openapi.yaml',
 
   // Validator library
