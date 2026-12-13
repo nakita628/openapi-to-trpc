@@ -650,6 +650,31 @@ describe('openapiToTrpc', () => {
     fs.rmSync(dir, { recursive: true })
   })
 
+  it('keeps the names a router file imports itself from a library, and no left component', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openapi-to-trpc-'))
+    const value = {
+      output: path.join(dir, 'routes'),
+      components: { output: path.join(dir, 'components.ts') },
+    }
+    const router = path.join(dir, 'routes/posts.ts')
+    await run(value)
+    fs.writeFileSync(
+      router,
+      `import type { AnyRouter } from '@trpc/server'\nimport { GoneSchema } from '../components'\n${fs.readFileSync(router, 'utf-8')}`,
+    )
+    await run(value)
+    const imports = fs
+      .readFileSync(router, 'utf-8')
+      .split('\n')
+      .filter((line) => line.startsWith('import '))
+    expect(imports).toStrictEqual([
+      "import { initTRPC, TRPCError, type AnyRouter } from '@trpc/server'",
+      "import * as z from 'zod'",
+      "import { CreatePostSchema, PostSchema } from '../components'",
+    ])
+    fs.rmSync(dir, { recursive: true })
+  })
+
   it('finds the package of each output by the nearest package.json', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openapi-to-trpc-'))
     for (const name of ['server', 'components']) {

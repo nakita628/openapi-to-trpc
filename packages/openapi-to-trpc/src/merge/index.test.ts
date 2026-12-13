@@ -18,7 +18,8 @@ const t = initTRPC.create()
 
 export const helper = () => db.posts.count()
 `
-    expect(mergeRouter(existing, generated)).toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
 import * as z from 'zod'
 import {PostSchema} from '../components'
 import { db } from '../db'
@@ -45,7 +46,8 @@ export const postsRouter = t.router({
   deletePosts: t.procedure.mutation(async () => db.posts.deleteMany()),
 })
 `
-    expect(mergeRouter(existing, generated)).toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
 import * as z from 'zod'
 import {PostSchema} from '../components'
 
@@ -69,7 +71,8 @@ postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:
   postPosts: authed.input(OldSchema).mutation(async ({ input }) => db.posts.create(input)),
 })
 `
-    expect(mergeRouter(existing, generated)).toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
 import * as z from 'zod'
 import {PostSchema} from '../components'
 export const postsRouter = t.router({
@@ -86,10 +89,58 @@ export const postsRouter = t.router({
   postPosts: t.procedure.mutation(async () => null),
 })
 `
-    expect(mergeRouter(existing, generated)).toContain(`export const postsRouter = t.router({
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toContain(`export const postsRouter = t.router({
   getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
   postPosts: t.procedure.input(PostSchema).mutation(async () => null),
 })`)
+  })
+
+  it('keeps the names the file imports itself from a library the generator imports', () => {
+    const next = `import {initTRPC,TRPCError} from '@trpc/server'
+import { Schema } from 'effect'
+import {PostSchema} from '../components'
+
+const t=initTRPC.create()
+
+export const postsRouter=t.router({getPosts:t.procedure.output(Schema.toStandardSchemaV1(PostSchema)).query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`
+    const existing = `import { initTRPC, TRPCError, type inferRouterOutputs } from '@trpc/server'
+import type { AnyRouter } from '@trpc/server'
+import * as trpc from '@trpc/server'
+import { Effect, Schema } from 'effect'
+import { Effect as Fx, Layer } from 'effect'
+import { OldSchema, PostSchema } from '../components'
+
+export const postsRouter = t.router({
+  getPosts: t.procedure.output(OldSchema).query(() => Effect.runPromise(Effect.succeed([]))),
+})
+`
+    const lines = mergeRouter(existing, next, ['../components']).split('\n')
+    expect(lines.filter((line) => line !== '')).toStrictEqual([
+      "import {initTRPC,TRPCError,type inferRouterOutputs,type AnyRouter} from '@trpc/server'",
+      "import { Schema,Effect,Effect as Fx,Layer } from 'effect'",
+      "import {PostSchema} from '../components'",
+      "import * as trpc from '@trpc/server'",
+      'export const postsRouter = t.router({',
+      '  getPosts: t.procedure.output(Schema.toStandardSchemaV1(PostSchema)).query(() => Effect.runPromise(Effect.succeed([]))),',
+      '})',
+    ])
+  })
+
+  it('lists the names beside a generated namespace import of the same library', () => {
+    const existing = `import { ZodError } from 'zod'
+import * as z from 'zod'
+
+export const postsRouter = t.router({})
+`
+    expect(
+      mergeRouter(existing, generated, ['../components']).split('\n').slice(0, 4),
+    ).toStrictEqual([
+      "import {initTRPC,TRPCError} from '@trpc/server'",
+      "import * as z from 'zod'",
+      "import {PostSchema} from '../components'",
+      "import {ZodError} from 'zod'",
+    ])
   })
 
   it('keeps router entries that are not procedures', () => {
@@ -99,7 +150,8 @@ export const postsRouter = t.router({
   getPosts: getPostsProcedure
 })
 `
-    expect(mergeRouter(existing, generated)).toContain(`export const postsRouter = t.router({
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toContain(`export const postsRouter = t.router({
   ...shared,
   admin: adminRouter,
   getPosts: getPostsProcedure
