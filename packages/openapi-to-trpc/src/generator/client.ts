@@ -33,7 +33,10 @@ function makeBaseUrl(baseUrl: BaseUrl) {
  * The typed tRPC client: `createTRPCClient<typeof appRouter>` over one `httpBatchLink`. Only the
  * type of the router is imported (`appRouter` from `router`), so no server code reaches the
  * bundle. The link carries the superjson transformer the `appRouter` is created with, without
- * which neither side reads the other. `credentials` is passed on by the link's `fetch`, the way
+ * which neither side reads the other. superjson also sends a key whose value is `undefined`,
+ * which JSON dropped and which the validator of an optional key refuses (`exactOptional`,
+ * `'key?'`, `optionalKey`), so an input is sent without those keys: a copy, which keeps an
+ * object that is there twice, or inside itself, one object. `credentials` is passed on by the link's `fetch`, the way
  * the tRPC guide sends cookies, and nothing is written without it.
  */
 export function makeClient(router: string, baseUrl: BaseUrl, credentials?: Credentials) {
@@ -46,12 +49,27 @@ export function makeClient(router: string, baseUrl: BaseUrl, credentials?: Crede
         `,fetch:(input,{signal,...init}={})=>fetch(input,{...init,...(signal&&{signal}),credentials:${JSON.stringify(credentials)}})`
   return [
     "import {createTRPCClient,httpBatchLink} from '@trpc/client'",
-    "import superjson from 'superjson'",
+    "import {deserialize,serialize} from 'superjson'",
     '',
     ...imports,
     `import type {appRouter} from '${router}'`,
     '',
     ...declarations.flatMap((declaration) => [declaration, '']),
-    `export const client=createTRPCClient<typeof appRouter>({links:[httpBatchLink({url:${url},transformer:superjson${fetch}})]})`,
+    '/** An input without the keys whose value is `undefined`, which JSON alone never sent. */',
+    'function withoutUndefined(value:unknown,copies=new WeakMap<object,unknown>()):unknown{',
+    "if(value===null||typeof value!=='object')return value",
+    'const known=copies.get(value)',
+    'if(known!==undefined)return known',
+    'if(Array.isArray(value)){const items:unknown[]=[];copies.set(value,items);for(const item of value)items.push(withoutUndefined(item,copies));return items}',
+    'if(Object.getPrototypeOf(value)!==Object.prototype)return value',
+    'const copy:Record<string,unknown>={}',
+    'copies.set(value,copy)',
+    'for(const [key,item] of Object.entries(value)){if(item!==undefined)copy[key]=withoutUndefined(item,copies)}',
+    'return copy',
+    '}',
+    '',
+    'const transformer={serialize:(value:unknown)=>serialize(withoutUndefined(value)),deserialize}',
+    '',
+    `export const client=createTRPCClient<typeof appRouter>({links:[httpBatchLink({url:${url},transformer${fetch}})]})`,
   ].join('\n')
 }

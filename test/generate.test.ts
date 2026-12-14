@@ -59,7 +59,18 @@ describe('generated routers', () => {
     await expect(
       client.posts.putPostsPostId.mutate({ postId: 1, title: 'a' }),
     ).rejects.toMatchObject({ data: { code: 'NOT_IMPLEMENTED' } })
-    expect(requests.map((request) => request.credentials)).toStrictEqual(['include', 'include'])
+    // An input that holds itself is sent as it is, less its undefined keys; zod drops the
+    // key the schema does not know.
+    const input: { limit: undefined; self?: object } = { limit: undefined }
+    input.self = input
+    await expect(client.posts.getPosts.query(input)).rejects.toMatchObject({
+      data: { code: 'NOT_IMPLEMENTED' },
+    })
+    expect(requests.map((request) => request.credentials)).toStrictEqual([
+      'include',
+      'include',
+      'include',
+    ])
   })
 
   // Where each layout's client sends its requests (see LAYOUTS in setup.ts), and so where the
@@ -94,8 +105,8 @@ describe('generated routers', () => {
       author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
       views: 5n,
     })
-    // An optional key passed as `undefined` is left out, as JSON alone had it: superjson would
-    // send it, and the validators of an optional key refuse one that is there and undefined.
+    // The client leaves out an optional key passed as `undefined`, as JSON alone did: superjson
+    // would send it, and the validators of an optional key refuse one that is there and undefined.
     await expect(client.posts.getPosts.query({ limit: undefined })).rejects.toMatchObject({
       data: { code: 'NOT_IMPLEMENTED' },
     })
