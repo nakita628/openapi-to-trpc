@@ -24,6 +24,7 @@ import {
   makeRouterTypes,
 } from '../generator/router.js'
 import { declaredNames, mergeRouter } from '../merge/index.js'
+import { looseName } from '../utils/index.js'
 
 export type GeneratedFile = {
   readonly path: string
@@ -191,11 +192,6 @@ function emit(file: GeneratedFile, options: FormatConfig | undefined) {
     yield* fs.makeDirectory(path.dirname(file.path), { recursive: true })
     return yield* fs.writeFileString(file.path, formatted.code)
   })
-}
-
-/** A router file name with its case and all but letters and digits ignored, to compare two. */
-function looseName(name: string) {
-  return name.replaceAll(/[^0-9A-Za-z]/gu, '').toLowerCase()
 }
 
 /** The routers of `routers` a router file declares: `users` for `const usersRouter = …`. */

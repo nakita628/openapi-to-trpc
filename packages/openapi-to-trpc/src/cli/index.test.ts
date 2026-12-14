@@ -198,7 +198,7 @@ describe('openapi-to-trpc mode resolution', () => {
   /**
    * The generator pipeline is loaded through `import()` inside the handler, so `--help`,
    * `--version` and every rejected command line do not pay for the TypeSpec compiler, the
-   * OpenAPI parser and ts-morph. Reading the source keeps this from being a flaky benchmark.
+   * OpenAPI parser and oxc-parser. Reading the source keeps this from being a flaky benchmark.
    */
   it('loads the generators lazily, so the built-in flags stay fast', () => {
     const source = fs.readFileSync(new URL('./index.ts', import.meta.url), 'utf8')

@@ -150,10 +150,13 @@ the `lint` block of `packages/openapi-to-trpc/vite.config.ts`, each carrying a m
 what the directory may import:
 
 ```text
-layer 0  config  merge            (leaves: nothing internal)
-layer 0  generator                (pure: imports only its own modules, no node:fs)
-layer 1  core -> config, generator, merge
-layer 2  cli -> config, core      (both loaded lazily, through import())
+layer 0  utils                    (leaf: nothing internal)
+layer 1  helper -> utils          (the one place that calls oxc-parser)
+layer 2  config                   (leaf: nothing internal)
+layer 2  merge -> helper, utils
+layer 2  generator -> helper, utils   (pure: its own modules besides, no node:fs)
+layer 3  core -> config, generator, merge, helper, utils
+layer 4  cli -> config, core      (both loaded lazily, through import())
 entry    src/index.ts -> cli
 ```
 
@@ -168,6 +171,8 @@ second. A new `src/` directory gets its own override.
 | `config/`    | the config schema, `defineConfig`, `parseConfig`, `readConfig`, `ConfigError`                                                                                                                                                                                   | import anything internal              |
 | `generator/` | code builders: `components.ts` (every component kind, imports), `router.ts` (procedures, routers, `appRouter`, router types), `library.ts` (what each validator library needs on top of oas-truth), `client.ts` (the typed tRPC client) — string in, string out | touch the filesystem or run an Effect |
 | `merge/`     | `mergeRouter`: a regenerated router merged into what the user already wrote                                                                                                                                                                                     | know about OpenAPI                    |
+| `utils/`     | string and list functions that depend on nothing (`capitalize`, `words`, `toKebabCase`, `looseName`, `uniqueNames`, `applyEdits`, `skipTrivia`)                                                                                                                 | import anything                       |
+| `helper/`    | `syntax.ts`: a TypeScript module parsed with oxc-parser, and what a caller reads off its tree (top-level variables, imports, object properties, method calls)                                                                                                   | know what a router is                 |
 | `core/`      | `makeFiles` (config + document → every file, pure) and `openapiToTrpc` (the Effect program: parse, build, merge, format, write)                                                                                                                                 | parse the command line                |
 | `cli/`       | the `openapi-to-trpc` command on `effect/cli`                                                                                                                                                                                                                   | generator logic                       |
 
@@ -192,6 +197,13 @@ module the generator imports are regenerated, a new operation gets a stub and a 
 operation left the document is removed. Everything else is the user's and kept — resolvers, the
 procedure a chain builds on (middleware), `.use()` / `.meta()`, comments, other router entries,
 other imports and code (a customized `initTRPC`, helpers).
+
+The file is parsed with oxc-parser (`src/helper/syntax.ts`, the one module that calls the
+parser) and the tree is read for positions and names only: every piece of text that is kept or
+moved is sliced from the source, so comments and formatting survive. A file that does not parse
+has an empty tree, in which the router and every import look missing, so `mergeRouter` returns
+it exactly as it is; the formatter then reports the syntax error and the run fails without
+writing the file.
 
 - Never delete, empty or blindly overwrite a router file — not in a cleanup, not on a config
   change.
@@ -404,7 +416,7 @@ Tests run on **Vitest through vite-plus** and live next to what they cover
   `toBe(true)` on a comparison.
 - `it.only`, `it.skip` and commented-out tests fail lint
   (`vitest/no-focused-tests`, `vitest/no-disabled-tests`, `vitest/no-commented-out-tests`).
-- The package suite loads the OpenAPI parser, the TypeSpec compiler and ts-morph and writes real
+- The package suite loads the OpenAPI parser, the TypeSpec compiler and oxc-parser and writes real
   files, so its timeout is 30s (60s for `test/`, which also runs `tsc`): on a loaded machine the
   5s default is contention, not a hung test. Do not lower it.
 

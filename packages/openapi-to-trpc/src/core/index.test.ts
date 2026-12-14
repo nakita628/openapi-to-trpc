@@ -702,6 +702,16 @@ export const appRouter = t.router({
     expect(read('index.ts')).toContain("import { realTimeEventsRouter } from './events'")
   })
 
+  it('fails on a router file that does not parse, and leaves it as it is', async () => {
+    await generate()
+    const broken = read('real-time-events.ts').replace(STUB, '.query(() => {')
+    fs.writeFileSync(path.join(routes(), 'real-time-events.ts'), broken)
+    const profiles = read('user-profiles.ts')
+    expect(await generate().catch((error: unknown) => error)).toBeInstanceOf(Error)
+    expect(read('real-time-events.ts')).toBe(broken)
+    expect(read('user-profiles.ts')).toBe(profiles)
+  })
+
   it('fails when the router directory cannot be listed', async () => {
     fs.writeFileSync(routes(), '')
     expect(await generate().catch((error: unknown) => error)).toBeInstanceOf(Error)

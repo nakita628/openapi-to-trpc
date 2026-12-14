@@ -1,6 +1,7 @@
 import { isRecord, schemaRefToName } from 'oas-truth'
 import type { OpenAPI, Operation, Parameter, Reference, RequestBody, Schema } from 'oas-truth'
 
+import { capitalize, toKebabCase, uniqueNames, words } from '../utils/index.js'
 import type { Context } from './components.js'
 import { LIBRARIES } from './library.js'
 
@@ -55,7 +56,7 @@ export function makeProcedures(openapi: OpenAPI, context: Context) {
     Array.from(
       Map.groupBy(procedures, (p) => p.router),
       ([router, list]) => {
-        const names = makeUniqueNames(list.map((p) => p.name))
+        const names = uniqueNames(list.map((p) => p.name))
         return [router, list.map((p, index) => `${names[index] ?? p.name}:t.procedure${p.chain}`)]
       },
     ),
@@ -90,16 +91,6 @@ function findRefusedKey(
     ? Object.keys(properties).find((key) => REFUSED.has(key))
     : undefined
   return own ?? findRefusedKey(openapi, Object.values(schema), seen)
-}
-
-/** The names in order, one that is taken already numbered from 2 until it is free. */
-function makeUniqueNames(names: readonly string[]) {
-  // Every name added is new to the set, so the set keeps one entry per name, in order.
-  const unique = names.reduce((taken, name) => {
-    const candidates = [name, ...Array.from(taken, (_, index) => `${name}${index + 2}`)]
-    return taken.add(candidates.find((candidate) => !taken.has(candidate)) ?? name)
-  }, new Set<string>())
-  return [...unique]
 }
 
 /** A key of `paths` that holds a path item: the others are specification extensions (`x-...`). */
@@ -163,15 +154,6 @@ export function makeRouterFileNames(
       return [router, kebab === '' ? router : kebab]
     }),
   )
-}
-
-function toKebabCase(name: string) {
-  return name
-    .replaceAll(/[^0-9A-Za-z]+/gu, '-')
-    .replaceAll(/([a-z0-9])([A-Z])/gu, '$1-$2')
-    .replaceAll(/([A-Z])([A-Z][a-z])/gu, '$1-$2')
-    .replaceAll(/^-+|-+$/gu, '')
-    .toLowerCase()
 }
 
 export function makeRouterTypes(appRouter: string) {
@@ -252,12 +234,4 @@ function makeRouterName(path: string) {
   const [head = '', ...rest] = words(segment)
   const name = `${head}${rest.map(capitalize).join('')}`
   return /^\d/u.test(name) ? `_${name}` : name
-}
-
-function words(text: string) {
-  return text.split(/[^A-Za-z0-9]+/u).filter(Boolean)
-}
-
-function capitalize(text: string) {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 }

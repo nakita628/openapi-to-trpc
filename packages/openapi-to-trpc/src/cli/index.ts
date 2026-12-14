@@ -64,7 +64,7 @@ function showHelp(message: string) {
  * modes: an `<input>` document (with `--output` / `--schema`), or a config file — `--config`
  * or `./openapi-to-trpc.config.ts`. The two are mutually exclusive.
  *
- * The generator pipeline pulls in the OpenAPI parser, the TypeSpec compiler and ts-morph.
+ * The generator pipeline pulls in the OpenAPI parser, the TypeSpec compiler and oxc-parser.
  * `--help`, `--version`, `--completions` and every rejected command line must not pay for
  * that, so it is loaded past the guard clauses rather than at module scope.
  */
@@ -84,7 +84,7 @@ function generate(args: Command.Command.Config.Infer<typeof commandLine>) {
       return yield* showHelp('--output and --schema describe an <input> document.')
     }
     // Past the guards, so `--help`, `--version` and a rejected command line never load the
-    // OpenAPI parser, the TypeSpec compiler and ts-morph.
+    // OpenAPI parser, the TypeSpec compiler and oxc-parser.
     const [{ parseConfig, readConfig }, { openapiToTrpc }] = yield* Effect.promise(() =>
       Promise.all([import('../config/index.js'), import('../core/index.js')]),
     )

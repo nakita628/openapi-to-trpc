@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { mergeRouter } from './index.js'
+import { declaredNames, mergeRouter } from './index.js'
 
 const generated = `import {initTRPC,TRPCError} from '@trpc/server'
 import * as z from 'zod'
@@ -90,10 +90,14 @@ export const postsRouter = t.router({
 })
 `
     expect(mergeRouter(existing, generated, ['../components']))
-      .toContain(`export const postsRouter = t.router({
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
   getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
   postPosts: t.procedure.input(PostSchema).mutation(async () => null),
-})`)
+})
+`)
   })
 
   it('keeps the names the file imports itself from a library the generator imports', () => {
@@ -151,10 +155,85 @@ export const postsRouter = t.router({})
 })
 `
     expect(mergeRouter(existing, generated, ['../components']))
-      .toContain(`export const postsRouter = t.router({
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
   ...shared,
   admin: adminRouter,
   getPosts: getPostsProcedure
-,postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
+,postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})
+`)
+  })
+
+  it('removes a procedure that left the document with its comments, and not the comma in one', () => {
+    const existing = `export const postsRouter = t.router({
+  getPosts: t.procedure.output(OldSchema).query(async () => []),
+  // Gone, with this comment
+  deletePosts: t.procedure.mutation(async () => null) /* a comma, in a comment */ ,
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null), // kept, as is
+})
+`
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
+  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
+  postPosts: t.procedure.input(PostSchema).mutation(async () => null), // kept, as is
+})
+`)
+  })
+
+  it('keeps a procedure whose resolver is not called by name', () => {
+    const existing = `export const postsRouter = t.router({
+  getPosts: (t.procedure.output(OldSchema).query(async () => [])),
+  'postPosts': t.procedure.input(OldSchema)['mutation'](async () => null),
+})
+`
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
+  getPosts: (t.procedure.output(OldSchema).query(async () => [])),
+  'postPosts': t.procedure.input(OldSchema)['mutation'](async () => null),
+postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})
+`)
+  })
+
+  it('leaves a file that does not parse exactly as it is', () => {
+    const existing = `import { OldSchema } from '../components'
+
+export const postsRouter = t.router({
+  getPosts: t.procedure.output(OldSchema).query(async () => [
+})
+`
+    expect(mergeRouter(existing, generated, ['../components'])).toBe(existing)
+  })
+
+  it('answers the generated file when it declares no router', () => {
+    expect(mergeRouter('export const kept = 1\n', 'export const other = 2', [])).toBe(
+      'export const other = 2',
+    )
+  })
+})
+
+describe('declaredNames', () => {
+  it('lists the top-level variables of a router file', () => {
+    expect(
+      declaredNames(`const t = initTRPC.create()
+// const commentedRouter = 1
+export const postsRouter = t.router({})
+function make() {
+  const nestedRouter = 'const stringRouter = 1'
+  return nestedRouter
+}
+`),
+    ).toStrictEqual(['t', 'postsRouter'])
+  })
+
+  it('lists nothing for a file that does not parse', () => {
+    expect(declaredNames('export const postsRouter = t.router({')).toStrictEqual([])
   })
 })

@@ -14,7 +14,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     exclude: ['**/node_modules/**', '**/dist/**'],
-    // The CLI and core suites load the OpenAPI parser, the TypeSpec compiler and ts-morph and
+    // The CLI and core suites load the OpenAPI parser, the TypeSpec compiler and oxc-parser and
     // write real files; under a fully parallel run the 5s default is contention, not a hung test.
     testTimeout: 30_000,
     coverage: {
@@ -410,9 +410,9 @@ export default defineConfig({
       // A type import and a value import of one module stay two statements
       // (`import/consistent-type-specifier-style`); anything else is one.
       'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }],
-      // A ratchet, not a target: the widest module today (src/core) imports 9 others, and a
+      // A ratchet, not a target: the widest module today (src/core) imports 10 others, and a
       // module that needs more is doing the work of two.
-      'import/max-dependencies': ['error', { max: 9 }],
+      'import/max-dependencies': ['error', { max: 10 }],
       // The process is configured by a config file and flags, never by the environment,
       // and only the CLI entry decides when it ends.
       'node/no-process-env': 'error',
@@ -596,17 +596,49 @@ export default defineConfig({
 
       // `unicorn/filename-case` is deliberately absent: nothing here needs more than one word.
     },
-    // Architecture: cli → core → (config, generator, merge). Each directory may import only the
-    // siblings named in its message; the regexes match relative specifiers only.
+    // Architecture: cli → core → (config, generator, merge) → helper → utils. Each directory may
+    // import only the siblings named in its message; the regexes match relative specifiers only.
     overrides: [
       {
-        files: ['src/config/**', 'src/merge/**'],
+        files: ['src/config/**', 'src/utils/**'],
         rules: {
           'no-restricted-imports': [
             'error',
             {
               patterns: [
                 { regex: '^\\.\\./', message: 'leaf module: no project-internal imports allowed' },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['src/helper/**'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                {
+                  regex: '^(\\.\\./)+(cli|config|core|generator|merge)(/.*)?$',
+                  message: 'helper may only import utils',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['src/merge/**'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              patterns: [
+                {
+                  regex: '^(\\.\\./)+(cli|config|core|generator)(/.*)?$',
+                  message: 'merge may only import helper, utils',
+                },
               ],
             },
           ],
@@ -626,7 +658,7 @@ export default defineConfig({
               patterns: [
                 {
                   regex: '^(\\.\\./)+(cli|config|core|merge)(/.*)?$',
-                  message: 'generator may only import its own modules',
+                  message: 'generator may only import its own modules, helper, utils',
                 },
               ],
             },
@@ -652,7 +684,7 @@ export default defineConfig({
             {
               patterns: [
                 {
-                  regex: '^(\\.\\./)+(generator|merge)(/.*)?$',
+                  regex: '^(\\.\\./)+(generator|helper|merge|utils)(/.*)?$',
                   message: 'cli may only import config, core',
                 },
               ],
