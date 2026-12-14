@@ -48,6 +48,31 @@ describe('makeFiles', () => {
   })
 })
 
+describe('makeFiles app router', () => {
+  it('imports the router of /app under another name than the root router', () => {
+    const responses = { '204': { description: 'none' } }
+    const files = makeFiles(
+      {
+        openapi: '3.0.3',
+        info: { title: 'App', version: '1' },
+        paths: { '/app': { get: { responses } }, '/apps': { get: { responses } } },
+      },
+      config({}),
+    )
+    const code = (file: string) => files.find((f) => f.path.endsWith(file))?.code ?? ''
+    expect(code('routes/app.ts')).toContain('export const appRouter=t.router({')
+    expect(code('routes/index.ts').split('\n')).toStrictEqual([
+      "import {initTRPC} from '@trpc/server'",
+      "import {appRouter as appRouter_} from './app'",
+      "import {appsRouter} from './apps'",
+      '',
+      'const t=initTRPC.create()',
+      '',
+      'export const appRouter=t.router({app:appRouter_,apps:appsRouter})',
+    ])
+  })
+})
+
 describe('makeFiles components', () => {
   const openapi = {
     openapi: '3.2.0',

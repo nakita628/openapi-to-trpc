@@ -56,14 +56,27 @@ export function makeRouter(router: string, procedures: readonly string[]) {
 /** A router of the `appRouter`: its camelCase name, and the file it is in (without `.ts`). */
 export type RouterFile = { readonly router: string; readonly file: string }
 
+/** The name `index.ts` imports a router under: its export, but for the root router's own name. */
+function localRouterName(router: string) {
+  return router === 'app' ? 'appRouter_' : `${router}Router`
+}
+
+/**
+ * The root router: every router under its name. The router of `/app` is exported as `appRouter`
+ * from its own file, the name of the root router here, so it is imported as `appRouter_`.
+ */
 export function makeAppRouter(routers: readonly RouterFile[]) {
   return [
     "import {initTRPC} from '@trpc/server'",
-    ...routers.map(({ router, file }) => `import {${router}Router} from './${file}'`),
+    ...routers.map(({ router, file }) =>
+      router === 'app'
+        ? `import {appRouter as ${localRouterName(router)}} from './${file}'`
+        : `import {${localRouterName(router)}} from './${file}'`,
+    ),
     '',
     'const t=initTRPC.create()',
     '',
-    `export const appRouter=t.router({${routers.map(({ router }) => `${router}:${router}Router`).join(',')}})`,
+    `export const appRouter=t.router({${routers.map(({ router }) => `${router}:${localRouterName(router)}`).join(',')}})`,
   ].join('\n')
 }
 
