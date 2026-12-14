@@ -531,7 +531,9 @@ Test, Lint and the two release workflows are hekireki's; Delete closed branch is
   "Automatically delete head branches". It checks out nothing, skips forks, the default branch
   and a branch another open pull request is based on. It runs on `pull_request`: GitHub
   restricts `pull_request_target` on public repositories by default, and a run of it fails at
-  startup.
+  startup. `pull_request` does not run for a pull request that conflicts with its base, so every
+  run goes through the pull requests closed without merging, and a daily run picks up what a
+  close could not start. A branch pushed to since its pull request was closed is kept.
 - `.github/workflows/pr-title.yml` (PR title) fails a pull request whose title is not
   `type(scope): summary` (see [Git policy](#git-policy)), because the title becomes the commit
   release-please reads. It reads the title from the event payload and is granted nothing.

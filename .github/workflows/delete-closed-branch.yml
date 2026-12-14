@@ -7,39 +7,67 @@ name: Delete closed branch
 # The trigger is `pull_request`, not `pull_request_target`: GitHub restricts the latter on public
 # repositories by default, and a run of it fails at startup. `pull_request` gives the job a write
 # token only for a pull request from a branch of this repository, which are the only ones it acts
-# on: it skips a pull request from a fork, the default branch, and a branch another open pull
-# request is based on (deleting it would close that pull request). Nothing is checked out.
+# on. Nothing is checked out.
+#
+# `pull_request` does not run for a pull request that conflicts with its base, so closing one
+# starts nothing. The job therefore does not read the event: every run looks through the pull
+# requests closed without merging and deletes the branches still there, and a daily run picks up
+# what a close could not start.
 on:
   pull_request:
     types: [closed]
+  schedule:
+    # 03:17 Asia/Tokyo, off the hour, when scheduled runs queue.
+    - cron: '17 18 * * *'
+  workflow_dispatch: {}
 
 permissions: {}
+
+# Two closes at once would list the same branches; the second run waits and finds them gone.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 
 jobs:
   delete:
     runs-on: ubuntu-latest
+    # A merged pull request is the repository setting's, and one from a fork has no branch here.
     if: >-
-      github.event.pull_request.merged == false &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref != github.event.repository.default_branch
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.merged == false &&
+      github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: write
       pull-requests: read
     steps:
-      - name: Delete the head branch
+      - name: Delete the head branches of pull requests closed without merging
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BRANCH: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
-          if [ -n "$(gh pr list --state open --base "$BRANCH" --json number --jq '.[].number')" ]; then
-            echo "$BRANCH is the base of an open pull request; kept"
-            exit 0
-          fi
-          if ! gh api "repos/$GH_REPO/git/ref/heads/$BRANCH" >/dev/null 2>&1; then
-            echo "$BRANCH is already gone"
-            exit 0
-          fi
-          gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$BRANCH"
-          echo "deleted $BRANCH"
+          default_branch=$(gh api "repos/$GH_REPO" --jq .default_branch)
+          # The 50 most recently closed are far more than a day closes.
+          gh pr list --state closed --search 'is:unmerged sort:updated-desc' --limit 50 \
+            --json headRefName,headRefOid,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | "\(.headRefName) \(.headRefOid)"' |
+            while read -r branch sha; do
+              if [ "$branch" = "$default_branch" ]; then
+                continue
+              fi
+              # Gone already, or pushed to since the pull request was closed: the branch is in
+              # use again and is not this pull request's to delete.
+              tip=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha 2>/dev/null || true)
+              if [ "$tip" != "$sha" ]; then
+                continue
+              fi
+              # The head of an open pull request (reopened, or opened again from the same
+              # commit), or the base of one: deleting it would close that pull request.
+              if [ -n "$(gh pr list --state open --head "$branch" --json number --jq '.[].number')" ] ||
+                [ -n "$(gh pr list --state open --base "$branch" --json number --jq '.[].number')" ]; then
+                echo "$branch belongs to an open pull request; kept"
+                continue
+              fi
+              gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$branch"
+              echo "deleted $branch"
+            done
