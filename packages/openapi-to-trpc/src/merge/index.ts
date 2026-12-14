@@ -1,5 +1,12 @@
 import { Project, SyntaxKind } from 'ts-morph'
-import type { Node, ObjectLiteralExpression, PropertyAssignment, SourceFile } from 'ts-morph'
+import type {
+  ImportDeclaration,
+  Node,
+  ObjectLiteralElementLike,
+  ObjectLiteralExpression,
+  PropertyAssignment,
+  SourceFile,
+} from 'ts-morph'
 
 const RESOLVERS = new Set(['query', 'mutation', 'subscription'])
 
@@ -27,11 +34,16 @@ type Procedure = {
  * - Procedures only in the generated router: added with the `NOT_IMPLEMENTED` stub
  * - Procedures only in the existing router: removed (the operation left the document); any other
  *   entry of the router object (a nested router, a spread) is kept
- * - Imports of every module the generator imports: replaced by the generated imports
+ * - Imports of a generated component module (`components`): replaced by the generated imports, so
+ *   a schema that left the document does not stay behind as an import of a name the module no
+ *   longer exports
+ * - Imports of any other module the generator imports (a library: `@trpc/server`, `zod`,
+ *   `effect`): the generated imports, plus the names the file imports from it itself
+ *   (`Effect`, `TRPCError`)
  * - Everything else: kept. A file without the generated router gets the generated declarations it
  *   does not already have appended.
  */
-export function mergeRouter(existing: string, generated: string) {
+export function mergeRouter(existing: string, generated: string, components: readonly string[]) {
   const project = new Project({ useInMemoryFileSystem: true })
   const prev = project.createSourceFile('prev.ts', existing)
   const next = project.createSourceFile('next.ts', generated)
@@ -45,6 +57,30 @@ export function mergeRouter(existing: string, generated: string) {
 
   const imports = next.getImportDeclarations()
   const managed = new Set(imports.map((decl) => decl.getModuleSpecifierValue()))
+  const generatedModules = new Set(components)
+  const kept = [...managed]
+    .filter((module) => !generatedModules.has(module))
+    .map((module) => [module, findOwnImports(prev, next, module)] as const)
+  const own = new Map(kept)
+  // The names go into the first generated import of the module that lists names.
+  const extended = new Set(
+    kept.flatMap(([module]) => {
+      const first = imports.find((decl) => isNamedImportOf(decl, module))
+      return first === undefined ? [] : [first]
+    }),
+  )
+  const header = [
+    ...imports.map((decl) => {
+      const names = own.get(decl.getModuleSpecifierValue())?.names ?? []
+      return extended.has(decl) && names.length > 0 ? addNames(decl, names) : decl.getText()
+    }),
+    ...kept.flatMap(([module, { names }]) =>
+      names.length > 0 && !imports.some((decl) => isNamedImportOf(decl, module))
+        ? [`import {${names.join(',')}} from '${module}'`]
+        : [],
+    ),
+    ...kept.flatMap(([, { lines }]) => lines),
+  ]
   const body = splice(existing, [
     ...prev
       .getImportDeclarations()
@@ -54,7 +90,72 @@ export function mergeRouter(existing: string, generated: string) {
       ? [appendMissing(prev, next, existing.length)]
       : mergeProcedures(prevRouter, nextRouter)),
   ])
-  return `${imports.map((decl) => decl.getText()).join('\n')}\n${body}`
+  return `${header.join('\n')}\n${body}`
+}
+
+/** Whether `decl` imports names (`import {a,b} from`) from `module`, and not as types only. */
+function isNamedImportOf(decl: ImportDeclaration, module: string) {
+  return (
+    decl.getModuleSpecifierValue() === module &&
+    !decl.isTypeOnly() &&
+    decl.getNamedImports().length > 0
+  )
+}
+
+/** The local names an import declaration binds. */
+function localNames(decl: ImportDeclaration) {
+  return [
+    ...decl.getNamedImports().map((spec) => (spec.getAliasNode() ?? spec.getNameNode()).getText()),
+    ...[decl.getDefaultImport(), decl.getNamespaceImport()].flatMap((node) =>
+      node === undefined ? [] : [node.getText()],
+    ),
+  ]
+}
+
+/**
+ * What the existing file imports from `module` on its own, beyond the generated imports: the
+ * names to list next to the generated ones (`type` kept), and a line for each default or
+ * namespace import. A name the generated imports bind already is theirs.
+ */
+function findOwnImports(prev: SourceFile, next: SourceFile, module: string) {
+  const isOf = (decl: ImportDeclaration) => decl.getModuleSpecifierValue() === module
+  const generated = new Set(next.getImportDeclarations().filter(isOf).flatMap(localNames))
+  const decls = prev.getImportDeclarations().filter(isOf)
+  const names = new Map(
+    decls.flatMap((decl) =>
+      decl.getNamedImports().flatMap((spec) => {
+        const local = (spec.getAliasNode() ?? spec.getNameNode()).getText()
+        const text =
+          decl.isTypeOnly() && !spec.isTypeOnly() ? `type ${spec.getText()}` : spec.getText()
+        return generated.has(local) ? [] : [[local, text] as const]
+      }),
+    ),
+  )
+  const lines = new Map(
+    decls.flatMap((decl) => {
+      const type = decl.isTypeOnly() ? 'type ' : ''
+      const defaultImport = decl.getDefaultImport()?.getText()
+      const namespaceImport = decl.getNamespaceImport()?.getText()
+      return [
+        ...(defaultImport === undefined
+          ? []
+          : [[defaultImport, `import ${type}${defaultImport} from '${module}'`] as const]),
+        ...(namespaceImport === undefined
+          ? []
+          : [[namespaceImport, `import ${type}* as ${namespaceImport} from '${module}'`] as const]),
+      ].filter(([local]) => !generated.has(local))
+    }),
+  )
+  return { names: [...names.values()], lines: [...lines.values()] }
+}
+
+/** The text of a generated named import with `names` listed after its own. */
+function addNames(decl: ImportDeclaration, names: readonly string[]) {
+  const last = decl.getNamedImports().at(-1)
+  if (last === undefined) return decl.getText()
+  const at = last.getEnd() - decl.getStart()
+  const text = decl.getText()
+  return `${text.slice(0, at)},${names.join(',')}${text.slice(at)}`
 }
 
 /**
@@ -91,7 +192,7 @@ function appendMissing(prev: SourceFile, next: SourceFile, end: number): Edit {
 function mergeProcedures(prev: ObjectLiteralExpression, next: ObjectLiteralExpression) {
   const generated = new Map(findProcedures(next).map((procedure) => [procedure.name, procedure]))
   const procedures = findProcedures(prev)
-  const removed = new Set<Node>(
+  const removed = new Set<ObjectLiteralElementLike>(
     procedures
       .filter((procedure) => !generated.has(procedure.name))
       .map((procedure) => procedure.property),
@@ -177,7 +278,7 @@ function findContract(node: Node): ReadonlyMap<string, Edit> {
   return new Map([...nearer, [method, { start, end, text }]])
 }
 
-function hasComma(property: Node) {
+function hasComma(property: ObjectLiteralElementLike) {
   return property.getNextSiblingIfKind(SyntaxKind.CommaToken) !== undefined
 }
 

@@ -600,7 +600,7 @@ here, so the two stay one standard. When a rule is added:
 - Renovate (`renovate.json`) opens update PRs on Saturdays (Asia/Tokyo), after a release has
   been out for 7 days (1 day for a security fix), and refreshes the lockfile on the same day.
   The `effect` group keeps the Effect packages in one PR, `prose linters` the documentation
-  toolchain.
+  toolchain. Every PR it opens carries the `dependencies` label.
 - Renovate merges pins, the lockfile refresh and minor or patch updates of dependencies at 1.0
   or later on its own once CI passes. Majors, `0.x` dependencies
   (`oas-truth`, `oxfmt`, `vite-plus`) and a new digest under an unchanged action tag wait for a

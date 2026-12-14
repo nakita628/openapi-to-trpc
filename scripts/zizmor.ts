@@ -13,29 +13,29 @@ import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs
 import { join } from 'node:path'
 import process from 'node:process'
 
-const VERSION = '1.30.1'
+const VERSION = '1.33.1'
 
 // Release assets are named after Rust target triples, not Node's process.platform / arch.
 const ASSETS: Readonly<Record<string, { readonly name: string; readonly sha256: string }>> = {
   'darwin-arm64': {
     name: 'zizmor-aarch64-apple-darwin.tar.gz',
-    sha256: 'e28d22b087f9ebb8d99da6e740d348c930f559961c7c3f12badda54f882195a2',
+    sha256: '68516d45723aac36e9c87c47d56e8418009fcb919c6ceb44514d85b9d0c1c011',
   },
   'darwin-x64': {
     name: 'zizmor-x86_64-apple-darwin.tar.gz',
-    sha256: '10e6b18b11ea07e515a16f0f0518c7b07527bc9977c1fd5698181ce7f3554202',
+    sha256: '8b609d38243c6dd6ddd29bf93d02d886eb507383fe4735b1cde73e66e4de4f29',
   },
   'linux-arm64': {
     name: 'zizmor-aarch64-unknown-linux-gnu.tar.gz',
-    sha256: '7ff1dce33bdd18fd2a4affe63bdd47efcccca97b2cec1c1863ec26e9e2647540',
+    sha256: 'aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35',
   },
   'linux-x64': {
     name: 'zizmor-x86_64-unknown-linux-gnu.tar.gz',
-    sha256: 'e65324f4430c2717591937edcec90ccbefaf14c174f8ec9415e03ca875b46e1a',
+    sha256: '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43',
   },
   'win32-x64': {
     name: 'zizmor-x86_64-pc-windows-msvc.zip',
-    sha256: 'b183b1e996eddfab9659f1e9b46e059f1ef1cf984a1f14e5da09f7876a4b3a1c',
+    sha256: 'f02ebeedf651da468b4de19d31f0609050af74e11be41dc46d82e355cf44f68b',
   },
 }
 
