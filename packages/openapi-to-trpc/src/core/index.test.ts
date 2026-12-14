@@ -72,6 +72,38 @@ describe('makeFiles input', () => {
   })
 })
 
+describe('makeFiles paths', () => {
+  it('reads past an extension under paths and an operation without responses', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.2.0',
+        info: { title: 'extensions', version: '1.0.0' },
+        paths: { 'x-internal': null, '/pings': { post: {} } },
+      },
+      config({}),
+    )
+    expect(files.map((file) => path.relative(process.cwd(), file.path))).toStrictEqual([
+      'src/routes/pings.ts',
+      'src/routes/index.ts',
+    ])
+    expect(files[0]?.code).toContain('postPings:t.procedure.mutation(')
+  })
+
+  it('writes no router for a document that declares only webhooks', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.2.0',
+        info: { title: 'webhooks', version: '1.0.0' },
+        webhooks: { ping: { post: { responses: { '204': { description: 'none' } } } } },
+      },
+      config({}),
+    )
+    expect(files.map((file) => path.relative(process.cwd(), file.path))).toStrictEqual([
+      'src/routes/index.ts',
+    ])
+  })
+})
+
 describe('makeFiles components', () => {
   const openapi = {
     openapi: '3.2.0',

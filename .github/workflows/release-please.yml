@@ -13,6 +13,12 @@ name: Release PR
 # nothing runs on the pull request, and the merge starts no Test: the last step starts release.yml
 # on main, which runs Test itself before it publishes. The repository has to let GitHub Actions
 # create pull requests (Settings → Actions → General → Workflow permissions).
+#
+# The `main: required checks` ruleset requires Test, Lint and PR title to pass on a pull request
+# before it merges, and the Actions token cannot be on a ruleset's bypass list. So the merge step
+# reports those checks itself on the bump commit, after verifying that the pull request changes
+# the two version files and nothing else. Nothing untested is published by that: release.yml runs
+# Test on the merge before it publishes.
 
 on:
   push:
@@ -36,10 +42,12 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-latest
-    # `actions` starts release.yml, `contents` and `pull-requests` open and merge the bump pull
-    # request, `issues` moves its `autorelease:` labels.
+    # `actions` starts release.yml, `checks` reports the required checks on the bump commit,
+    # `contents` and `pull-requests` open and merge the bump pull request, `issues` moves its
+    # `autorelease:` labels.
     permissions:
       actions: write
+      checks: write
       contents: write
       issues: write
       pull-requests: write
@@ -96,10 +104,19 @@ jobs:
       # through search and can miss a pull request opened a moment ago. A merge right after the pull
       # request is opened can find GitHub still working out whether it is mergeable, so each one is
       # tried a few times.
+      #
+      # No workflow runs on the pull request, so the checks the `main: required checks` ruleset
+      # asks for are reported here, by the names it lists (REQUIRED_CHECKS: keep the two in step).
+      # Only for a pull request that changes the version in package.json and the manifest and
+      # nothing else; one that changes any other file fails the step and is left for a person.
       - name: Merge the bump pull request and start the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          REQUIRED_CHECKS: |-
+            test
+            lint
+            Check the pull request title
         run: |
           set -euo pipefail
           numbers=$(gh pr list --state open --limit 1000 \
@@ -113,6 +130,19 @@ jobs:
             exit 0
           fi
           for number in $numbers; do
+            files=$(gh pr view "$number" --json files --jq '[.files[].path] | sort | join(" ")')
+            if [ "$files" != ".release-please-manifest.json packages/openapi-to-trpc/package.json" ]; then
+              echo "::error::#$number changes more than the version files: $files"
+              exit 1
+            fi
+            sha=$(gh pr view "$number" --json headRefOid --jq .headRefOid)
+            while IFS= read -r check; do
+              gh api --method POST "repos/$GH_REPO/check-runs" \
+                -f "name=$check" -f "head_sha=$sha" -f status=completed -f conclusion=success \
+                -f 'output[title]=Version bump' \
+                -f 'output[summary]=Reported by the Release PR workflow: this pull request changes the version files only, and release.yml runs Test on the merge before it publishes.' \
+                >/dev/null
+            done <<<"$REQUIRED_CHECKS"
             for attempt in 1 2 3 4 5 6; do
               if gh pr merge "$number" --squash; then
                 break

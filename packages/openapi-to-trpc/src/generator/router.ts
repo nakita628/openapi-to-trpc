@@ -1,13 +1,5 @@
 import { isRecord, schemaRefToName } from 'oas-truth'
-import type {
-  OpenAPI,
-  Operation,
-  Parameter,
-  PathItem,
-  Reference,
-  RequestBody,
-  Schema,
-} from 'oas-truth'
+import type { OpenAPI, Operation, Parameter, Reference, RequestBody, Schema } from 'oas-truth'
 
 import type { Context } from './components.js'
 import { LIBRARIES } from './library.js'
@@ -22,31 +14,43 @@ const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'tr
 export function makeProcedures(openapi: OpenAPI, context: Context) {
   const validator = (schema: Schema) =>
     LIBRARIES[context.library].standard(context.adapter.toExpression(schema))
-  const procedures = Object.entries<PathItem>(openapi.paths).flatMap(([path, item]) =>
-    METHODS.flatMap((method) => {
-      const operation = item[method]
-      if (operation === undefined) return []
-      const input = makeInput(
-        openapi,
-        [...(item.parameters ?? []), ...(operation.parameters ?? [])],
-        operation.requestBody,
-      )
-      const output = makeOutput(openapi, operation.responses)
-      const chain = [
-        input && `.input(${validator(input)})`,
-        output && `.output(${validator(output)})`,
-        `.${method === 'get' ? 'query' : 'mutation'}(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`,
-      ].join('')
-      const name = `${method}${words(path).map(capitalize).join('')}`
-      return [{ router: makeRouterName(path), code: `${name}:t.procedure${chain}` }]
-    }),
-  )
+  const paths = openapi.paths ?? {}
+  const procedures = Object.keys(paths)
+    .filter(isPath)
+    .flatMap((path) => {
+      const item = paths[path]
+      return item === undefined ? [] : [{ path, item }]
+    })
+    .flatMap(({ path, item }) =>
+      METHODS.flatMap((method) => {
+        const operation = item[method]
+        if (operation === undefined) return []
+        const input = makeInput(
+          openapi,
+          [...(item.parameters ?? []), ...(operation.parameters ?? [])],
+          operation.requestBody,
+        )
+        const output = makeOutput(openapi, operation.responses)
+        const chain = [
+          input && `.input(${validator(input)})`,
+          output && `.output(${validator(output)})`,
+          `.${method === 'get' ? 'query' : 'mutation'}(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`,
+        ].join('')
+        const name = `${method}${words(path).map(capitalize).join('')}`
+        return [{ router: makeRouterName(path), code: `${name}:t.procedure${chain}` }]
+      }),
+    )
   return new Map(
     Array.from(
       Map.groupBy(procedures, (p) => p.router),
       ([router, list]) => [router, list.map((p) => p.code)],
     ),
   )
+}
+
+/** A key of `paths` that holds a path item: the others are specification extensions (`x-...`). */
+function isPath(key: string): key is `/${string}` {
+  return key.startsWith('/')
 }
 
 export function makeRouter(router: string, procedures: readonly string[]) {
@@ -145,7 +149,7 @@ function makeInput(
 }
 
 function makeOutput(openapi: OpenAPI, responses: Operation['responses']) {
-  return Object.entries(responses)
+  return Object.entries(responses ?? {})
     .filter(([status]) => /^2(?:\d\d|XX)$/u.test(status))
     .map(([, response]) =>
       jsonSchema(
