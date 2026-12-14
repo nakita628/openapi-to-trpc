@@ -48,6 +48,62 @@ describe('makeFiles', () => {
   })
 })
 
+describe('makeFiles input', () => {
+  it('takes a null JSON schema on a request body for no body', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.0.0',
+        info: { title: 'Body', version: '1' },
+        paths: {
+          '/items': {
+            post: {
+              parameters: [{ name: 'q', in: 'query', schema: { type: 'string' } }],
+              // A document can say `schema: null`; the type of oas-truth cannot.
+              requestBody: { content: { 'application/json': { schema: null as never } } },
+              responses: { '200': { description: 'ok' } },
+            },
+          },
+        },
+      },
+      config({}),
+    )
+    const code = files.find((file) => file.path.endsWith('routes/items.ts'))?.code ?? ''
+    expect(code).toContain('postItems:t.procedure.input(z.object({q:z.string().exactOptional()}))')
+  })
+})
+
+describe('makeFiles paths', () => {
+  it('reads past an extension under paths and an operation without responses', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.2.0',
+        info: { title: 'extensions', version: '1.0.0' },
+        paths: { 'x-internal': null, '/pings': { post: {} } },
+      },
+      config({}),
+    )
+    expect(files.map((file) => path.relative(process.cwd(), file.path))).toStrictEqual([
+      'src/routes/pings.ts',
+      'src/routes/index.ts',
+    ])
+    expect(files[0]?.code).toContain('postPings:t.procedure.mutation(')
+  })
+
+  it('writes no router for a document that declares only webhooks', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.2.0',
+        info: { title: 'webhooks', version: '1.0.0' },
+        webhooks: { ping: { post: { responses: { '204': { description: 'none' } } } } },
+      },
+      config({}),
+    )
+    expect(files.map((file) => path.relative(process.cwd(), file.path))).toStrictEqual([
+      'src/routes/index.ts',
+    ])
+  })
+})
+
 describe('makeFiles components', () => {
   const openapi = {
     openapi: '3.2.0',
@@ -433,6 +489,31 @@ export const appRouter = t.router({
       expect(read('index.ts')).toContain("import { userProfilesRouter } from './UserProfiles'")
     },
   )
+
+  it('keeps a router in the file named as expected once all but letters and digits are ignored', async () => {
+    spec(['/v1.0/items', '/.well-known/keys'])
+    await generate()
+    expect(list()).toStrictEqual(['index.ts', 'v10.ts', 'well-known.ts'])
+    // A second holder of each router, which comes first in the directory.
+    fs.copyFileSync(path.join(routes(), 'v10.ts'), path.join(routes(), 'a-copy.ts'))
+    fs.copyFileSync(path.join(routes(), 'well-known.ts'), path.join(routes(), 'b-copy.ts'))
+    implement('v10.ts')
+    implement('well-known.ts')
+    fs.renameSync(path.join(routes(), 'v10.ts'), path.join(routes(), 'v1.0.ts'))
+    fs.renameSync(path.join(routes(), 'well-known.ts'), path.join(routes(), '.well-known.ts'))
+    await generate()
+    expect(list()).toStrictEqual([
+      '.well-known.ts',
+      'a-copy.ts',
+      'b-copy.ts',
+      'index.ts',
+      'v1.0.ts',
+    ])
+    expect(read('index.ts')).toContain("import { v10Router } from './v1.0'")
+    expect(read('index.ts')).toContain("import { wellKnownRouter } from './.well-known'")
+    expect(read('v1.0.ts')).toContain(".query(() => 'live')")
+    expect(read('.well-known.ts')).toContain(".query(() => 'live')")
+  })
 
   it('takes no file for a router file by its name alone', async () => {
     fs.mkdirSync(routes())

@@ -11,13 +11,13 @@
     "test": "vp test"
   },
   "dependencies": {
-    "@trpc/client": "^11.29.5",
-    "@trpc/server": "^11.29.5",
+    "@trpc/client": "^11.36.13",
+    "@trpc/server": "^11.36.13",
     "superjson": "^2.2.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "openapi-to-trpc": "workspace:*",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"

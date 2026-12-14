@@ -22,6 +22,13 @@ describe('parseConfig', () => {
     })
   })
 
+  it.each(['https://api.test/v1-json', 'http://localhost:3000/openapi', 'https://api.test/a.yml'])(
+    'takes the URL %s as the input',
+    (input) => {
+      expect(Effect.runSync(parseConfig({ input })).input).toBe(input)
+    },
+  )
+
   it('fills in defaults', () => {
     expect(
       Effect.runSync(
@@ -73,7 +80,11 @@ describe('parseConfig', () => {
   })
 
   it.each([
-    [{ input: 'openapi.txt' }, 'input: must be .yaml | .yml | .json | .tsp'],
+    [{ input: 'openapi.txt' }, 'input: must be .yaml | .yml | .json | .tsp, or an http(s) URL'],
+    [
+      { input: 'ftp://api.test/openapi' },
+      'input: must be .yaml | .yml | .json | .tsp, or an http(s) URL',
+    ],
     [
       { input: 'openapi.yaml', schema: 'yup' },
       'schema: Expected "zod" | "valibot" | "arktype" | "effect"',
