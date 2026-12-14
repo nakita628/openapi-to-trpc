@@ -48,6 +48,37 @@ describe('makeFiles', () => {
   })
 })
 
+describe('makeFiles procedures', () => {
+  it('numbers a procedure whose name another operation of the router took', () => {
+    const responses = { '204': { description: 'none' } }
+    const files = makeFiles(
+      {
+        openapi: '3.0.0',
+        info: { title: 'Epics', version: '1' },
+        paths: {
+          '/groups/{id}/epics': { get: { responses }, post: { responses } },
+          '/groups/{id}/-/epics': { get: { responses } },
+          '/groups/id/epics': { get: { responses } },
+          '/teams/{id}/epics': { get: { responses } },
+        },
+      },
+      config({}),
+    )
+    const names = (file: string) =>
+      Array.from(
+        files.find((f) => f.path.endsWith(file))?.code.matchAll(/(\w+):t\.procedure/gu) ?? [],
+        (match) => match[1],
+      )
+    expect(names('routes/groups.ts')).toStrictEqual([
+      'getGroupsIdEpics',
+      'postGroupsIdEpics',
+      'getGroupsIdEpics2',
+      'getGroupsIdEpics3',
+    ])
+    expect(names('routes/teams.ts')).toStrictEqual(['getTeamsIdEpics'])
+  })
+})
+
 describe('makeFiles components', () => {
   const openapi = {
     openapi: '3.2.0',
