@@ -5,22 +5,32 @@ import { Effect, FileSystem, Schema, SchemaIssue, SchemaTransformation } from 'e
 import type { FormatConfig } from 'oxfmt'
 
 /**
- * A path constrained to a set of extensions.
+ * The document to generate from: a file by its extension, or an `http(s)` URL whatever its path
+ * ends in, as `parseOpenAPI` of oas-truth takes them (`https://api.example.com/v1-json`).
  *
  * `Schema.TemplateLiteral` carries the literal type but its rejection reads "Expected a string
  * matching template literal parts"; `Schema.declare` over the same guard keeps the type on both
  * sides — so `defineConfig` still rejects a wrong extension while you type — and lets the
- * message say which extensions are meant.
+ * message say what is meant.
  */
 const DocumentPathSchema = Schema.declare<
-  `${string}.yaml` | `${string}.yml` | `${string}.json` | `${string}.tsp`
+  | `${string}.yaml`
+  | `${string}.yml`
+  | `${string}.json`
+  | `${string}.tsp`
+  | `http://${string}`
+  | `https://${string}`
 >(
   Schema.is(
-    Schema.TemplateLiteral([Schema.String, Schema.Literals(['.yaml', '.yml', '.json', '.tsp'])]),
+    Schema.Union([
+      Schema.TemplateLiteral([Schema.String, Schema.Literals(['.yaml', '.yml', '.json', '.tsp'])]),
+      Schema.TemplateLiteral([Schema.Literals(['http://', 'https://']), Schema.String]),
+    ]),
   ),
-  { message: 'must be .yaml | .yml | .json | .tsp' },
+  { message: 'must be .yaml | .yml | .json | .tsp, or an http(s) URL' },
 )
 
+/** A path constrained to the `.ts` extension, declared for the same reasons. */
 const TypeScriptPathSchema = Schema.declare<`${string}.ts`>(
   Schema.is(Schema.TemplateLiteral([Schema.String, '.ts'])),
   { message: 'must be .ts file' },
@@ -224,8 +234,14 @@ const BaseUrlSchema = Schema.Union([
 const ConfigSchema = Schema.Struct({
   input: DocumentPathSchema.annotate({
     title: 'Input document',
-    description: 'OpenAPI or TypeSpec document the routers are generated from.',
-    examples: ['openapi.yaml', './spec/openapi.json', './spec/main.tsp'],
+    description:
+      'OpenAPI or TypeSpec document the routers are generated from: a `.yaml`, `.yml`, `.json` or `.tsp` file, or the `http(s)` URL of an OpenAPI document.',
+    examples: [
+      'openapi.yaml',
+      './spec/openapi.json',
+      './spec/main.tsp',
+      'https://api.example.com/v1-json',
+    ],
   }),
   schema: Schema.Literals(['zod', 'valibot', 'arktype', 'effect'])
     .pipe(Schema.withDecodingDefault(Effect.succeed('zod')))

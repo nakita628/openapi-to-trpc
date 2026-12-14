@@ -600,7 +600,7 @@ here, so the two stay one standard. When a rule is added:
 - Renovate (`renovate.json`) opens update PRs on Saturdays (Asia/Tokyo), after a release has
   been out for 7 days (1 day for a security fix), and refreshes the lockfile on the same day.
   The `effect` group keeps the Effect packages in one PR, `prose linters` the documentation
-  toolchain.
+  toolchain. Every PR it opens carries the `dependencies` label.
 - Renovate merges pins, the lockfile refresh and minor or patch updates of dependencies at 1.0
   or later on its own once CI passes. Majors, `0.x` dependencies
   (`oas-truth`, `oxfmt`, `vite-plus`) and a new digest under an unchanged action tag wait for a
@@ -639,6 +639,8 @@ the same way.
    and, when one is a `feat`, `fix` or `perf`, opens `chore: bump version to x.y.z`, which
    changes `version` in `packages/openapi-to-trpc/package.json` and the manifest. The same job
    squash-merges that pull request with the workflow's token and starts `release.yml` on `main`.
+   No workflow runs on that pull request, so the job reports the checks `main` requires on it
+   first, and only when it changes those two files and nothing else.
 2. **`release.yml`** runs after Test passes on a push to `main`, or when started directly, where
    its `test` job calls Test first: a merge made with the workflow's token starts no Test. From
    that exact commit:
@@ -666,8 +668,11 @@ the same way.
   the same version again.
 - Configured once, outside the repository: Actions may create and approve pull requests
   (Settings → Actions → General → Workflow permissions); squash merging takes the pull request
-  title as its default commit message; no branch protection or ruleset on `main` requires a review
-  or a status check that the bump pull request cannot get (no workflow runs on it); and on npm, a
+  title as its default commit message; "Allow auto-merge" is on; the `main: required checks`
+  ruleset requires `test`, `lint` and `Check the pull request title` on `main`, with the
+  repository admin as its only bypass, and nothing on `main` requires a review or a status check
+  outside `REQUIRED_CHECKS` in `release-please.yml`, which the bump pull request could not get
+  (no workflow runs on it, and the Actions token cannot be on a bypass list); and on npm, a
   trusted publisher on the package's access page for this repository, workflow `release.yml`,
   environment `release`. The `release` environment only deploys from `main` (Settings →
   Environments → `release` → Deployment branches), so no other branch can reach the trusted

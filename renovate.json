@@ -7,9 +7,12 @@
   ],
   "timezone": "Asia/Tokyo",
   "schedule": ["* * * * 6"],
-  "dependencyDashboardAutoclose": true,
+  "dependencyDashboard": {
+    "autoclose": true
+  },
   "semanticCommits": "enabled",
   "osvVulnerabilityAlerts": true,
+  "labels": ["dependencies"],
   "vulnerabilityAlerts": {
     "minimumReleaseAge": "1 day"
   },
