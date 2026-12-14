@@ -9,7 +9,10 @@ const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'tr
 /**
  * tRPC procedures grouped by router name (the first path segment), in document order. GET becomes
  * a query, every other method a mutation; path/query parameters and the JSON body are merged into
- * one input object, and the first 2xx JSON response becomes the output.
+ * one input object, and the first 2xx JSON response becomes the output. A procedure is named after
+ * its method and the words of its path; two operations of a router that spell the same name
+ * (`/groups/{id}/epics` and `/groups/{id}/-/epics`, `/users/{id}` and `/users/id`) keep it for
+ * the first in document order and number the others (`getGroupsIdEpics2`).
  */
 export function makeProcedures(openapi: OpenAPI, context: Context) {
   const validator = (schema: Schema) =>
@@ -45,13 +48,16 @@ export function makeProcedures(openapi: OpenAPI, context: Context) {
           `.${method === 'get' ? 'query' : 'mutation'}(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`,
         ].join('')
         const name = `${method}${words(path).map(capitalize).join('')}`
-        return [{ router: makeRouterName(path), code: `${name}:t.procedure${chain}` }]
+        return [{ router: makeRouterName(path), name, chain }]
       }),
     )
   return new Map(
     Array.from(
       Map.groupBy(procedures, (p) => p.router),
-      ([router, list]) => [router, list.map((p) => p.code)],
+      ([router, list]) => {
+        const names = makeUniqueNames(list.map((p) => p.name))
+        return [router, list.map((p, index) => `${names[index] ?? p.name}:t.procedure${p.chain}`)]
+      },
     ),
   )
 }
@@ -86,6 +92,16 @@ function findRefusedKey(
   return own ?? findRefusedKey(openapi, Object.values(schema), seen)
 }
 
+/** The names in order, one that is taken already numbered from 2 until it is free. */
+function makeUniqueNames(names: readonly string[]) {
+  // Every name added is new to the set, so the set keeps one entry per name, in order.
+  const unique = names.reduce((taken, name) => {
+    const candidates = [name, ...Array.from(taken, (_, index) => `${name}${index + 2}`)]
+    return taken.add(candidates.find((candidate) => !taken.has(candidate)) ?? name)
+  }, new Set<string>())
+  return [...unique]
+}
+
 /** A key of `paths` that holds a path item: the others are specification extensions (`x-...`). */
 function isPath(key: string): key is `/${string}` {
   return key.startsWith('/')
@@ -98,6 +114,11 @@ export function makeRouter(router: string, procedures: readonly string[]) {
 /** A router of the `appRouter`: its camelCase name, and the file it is in (without `.ts`). */
 export type RouterFile = { readonly router: string; readonly file: string }
 
+/** The name `index.ts` imports a router under: its export, but for the root router's own name. */
+function localRouterName(router: string) {
+  return router === 'app' ? 'appRouter_' : `${router}Router`
+}
+
 /**
  * The `appRouter`, created with the superjson transformer: an output validator decodes an int64
  * into a `bigint`, which `JSON.stringify` refuses, so the response could not be written without
@@ -105,16 +126,23 @@ export type RouterFile = { readonly router: string; readonly file: string }
  * that sets it, and the router files (the user's) are left as they are. It is superjson itself,
  * not a wrapper: tRPC's `mergeRouters` compares transformers by identity, and the user's own
  * routers name the same one.
+ *
+ * Every router is under its name. The router of `/app` is exported as `appRouter` from its own
+ * file, the name of the root router here, so it is imported as `appRouter_`.
  */
 export function makeAppRouter(routers: readonly RouterFile[]) {
   return [
     "import {initTRPC} from '@trpc/server'",
     "import superjson from 'superjson'",
-    ...routers.map(({ router, file }) => `import {${router}Router} from './${file}'`),
+    ...routers.map(({ router, file }) =>
+      router === 'app'
+        ? `import {appRouter as ${localRouterName(router)}} from './${file}'`
+        : `import {${localRouterName(router)}} from './${file}'`,
+    ),
     '',
     'const t=initTRPC.create({transformer:superjson})',
     '',
-    `export const appRouter=t.router({${routers.map(({ router }) => `${router}:${router}Router`).join(',')}})`,
+    `export const appRouter=t.router({${routers.map(({ router }) => `${router}:${localRouterName(router)}`).join(',')}})`,
   ].join('\n')
 }
 

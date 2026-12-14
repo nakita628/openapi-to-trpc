@@ -28,8 +28,11 @@ import { declaredNames, mergeRouter } from '../merge/index.js'
 export type GeneratedFile = {
   readonly path: string
   readonly code: string
-  /** Router files keep the hand-written parts of an existing file (see `mergeRouter`). */
-  readonly merge?: boolean
+  /**
+   * Router files keep the hand-written parts of an existing file (see `mergeRouter`).
+   * `components` are the generated component modules the file imports, as it names them.
+   */
+  readonly merge?: { readonly components: readonly string[] }
 }
 
 type Target = {
@@ -171,7 +174,10 @@ function emit(file: GeneratedFile, options: FormatConfig | undefined) {
           .readFileString(file.path)
           .pipe(Effect.catchTag('PlatformError', () => Effect.succeed(undefined)))
       : undefined
-    const code = existing === undefined ? file.code : mergeRouter(existing, file.code)
+    const code =
+      existing === undefined
+        ? file.code
+        : mergeRouter(existing, file.code, file.merge?.components ?? [])
     const formatted = yield* Effect.tryPromise({
       try: () =>
         format(file.path, code, { printWidth: 100, singleQuote: true, semi: false, ...options }),
@@ -324,10 +330,11 @@ export function makeFiles(
   }))
   const routerFiles = routers.map(({ router, file: name, list }) => {
     const file = path.join(routesDir, `${name}.ts`)
-    const code = makeModule(makeRouter(router, list), context, toSchemas('output', file), [
+    const from = toSchemas('output', file)
+    const code = makeModule(makeRouter(router, list), context, from, [
       "import {initTRPC,TRPCError} from '@trpc/server'",
     ])
-    return { path: file, code, merge: true }
+    return { path: file, code, merge: { components: [from()] } }
   })
 
   return [

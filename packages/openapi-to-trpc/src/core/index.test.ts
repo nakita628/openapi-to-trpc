@@ -105,6 +105,63 @@ describe('makeFiles paths', () => {
   })
 })
 
+describe('makeFiles procedures', () => {
+  it('numbers a procedure whose name another operation of the router took', () => {
+    const responses = { '204': { description: 'none' } }
+    const files = makeFiles(
+      {
+        openapi: '3.0.0',
+        info: { title: 'Epics', version: '1' },
+        paths: {
+          '/groups/{id}/epics': { get: { responses }, post: { responses } },
+          '/groups/{id}/-/epics': { get: { responses } },
+          '/groups/id/epics': { get: { responses } },
+          '/teams/{id}/epics': { get: { responses } },
+        },
+      },
+      config({}),
+    )
+    const names = (file: string) =>
+      Array.from(
+        files.find((f) => f.path.endsWith(file))?.code.matchAll(/(\w+):t\.procedure/gu) ?? [],
+        (match) => match[1],
+      )
+    expect(names('routes/groups.ts')).toStrictEqual([
+      'getGroupsIdEpics',
+      'postGroupsIdEpics',
+      'getGroupsIdEpics2',
+      'getGroupsIdEpics3',
+    ])
+    expect(names('routes/teams.ts')).toStrictEqual(['getTeamsIdEpics'])
+  })
+})
+
+describe('makeFiles app router', () => {
+  it('imports the router of /app under another name than the root router', () => {
+    const responses = { '204': { description: 'none' } }
+    const files = makeFiles(
+      {
+        openapi: '3.0.3',
+        info: { title: 'App', version: '1' },
+        paths: { '/app': { get: { responses } }, '/apps': { get: { responses } } },
+      },
+      config({}),
+    )
+    const code = (file: string) => files.find((f) => f.path.endsWith(file))?.code ?? ''
+    expect(code('routes/app.ts')).toContain('export const appRouter=t.router({')
+    expect(code('routes/index.ts').split('\n')).toStrictEqual([
+      "import {initTRPC} from '@trpc/server'",
+      "import superjson from 'superjson'",
+      "import {appRouter as appRouter_} from './app'",
+      "import {appsRouter} from './apps'",
+      '',
+      'const t=initTRPC.create({transformer:superjson})',
+      '',
+      'export const appRouter=t.router({app:appRouter_,apps:appsRouter})',
+    ])
+  })
+})
+
 describe('makeFiles components', () => {
   const openapi = {
     openapi: '3.2.0',
@@ -801,6 +858,31 @@ describe('openapiToTrpc', () => {
     fs.writeFileSync(router, implemented)
     await run(value)
     expect(fs.readFileSync(router, 'utf-8')).toBe(implemented)
+    fs.rmSync(dir, { recursive: true })
+  })
+
+  it('keeps the names a router file imports itself from a library, and no left component', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openapi-to-trpc-'))
+    const value = {
+      output: path.join(dir, 'routes'),
+      components: { output: path.join(dir, 'components.ts') },
+    }
+    const router = path.join(dir, 'routes/posts.ts')
+    await run(value)
+    fs.writeFileSync(
+      router,
+      `import type { AnyRouter } from '@trpc/server'\nimport { GoneSchema } from '../components'\n${fs.readFileSync(router, 'utf-8')}`,
+    )
+    await run(value)
+    const imports = fs
+      .readFileSync(router, 'utf-8')
+      .split('\n')
+      .filter((line) => line.startsWith('import '))
+    expect(imports).toStrictEqual([
+      "import { initTRPC, TRPCError, type AnyRouter } from '@trpc/server'",
+      "import * as z from 'zod'",
+      "import { CreatePostSchema, PostSchema } from '../components'",
+    ])
     fs.rmSync(dir, { recursive: true })
   })
 
