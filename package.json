@@ -8,7 +8,7 @@
     "build": "vp run --filter ./packages/openapi-to-trpc build",
     "check": "vp fmt --check && vp run -r check && pnpm lint",
     "fix": "vp fmt && vp run -r check --fix && markdownlint-cli2 --fix && textlint --fix --ignore-path .gitignore '**/*.md'",
-    "lint": "pnpm lint:md && pnpm lint:text && pnpm lint:spell && pnpm lint:secret && pnpm lint:actions",
+    "lint": "echo conflict && pnpm lint:md && pnpm lint:text && pnpm lint:spell && pnpm lint:secret && pnpm lint:actions",
     "lint:md": "markdownlint-cli2",
     "lint:text": "textlint --ignore-path .gitignore '**/*.md'",
     "lint:spell": "cspell --no-progress --dot '**'",
