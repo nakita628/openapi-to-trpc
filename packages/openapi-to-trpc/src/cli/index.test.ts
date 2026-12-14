@@ -64,7 +64,7 @@ describe('openapi-to-trpc <input>', () => {
       stdout: `openapi-to-trpc: ${input} (valibot)`,
       stderr: '',
     })
-    const written = fs.readdirSync(path.join(dir, 'server'), { encoding: 'utf-8', recursive: true })
+    const written = fs.readdirSync(path.join(dir, 'server'), { encoding: 'utf8', recursive: true })
     expect(written.sort((a, b) => a.localeCompare(b))).toStrictEqual([
       'components',
       'components/index.ts',
@@ -73,7 +73,7 @@ describe('openapi-to-trpc <input>', () => {
       'routers/posts.ts',
       'routers/user-profiles.ts',
     ])
-    expect(fs.readFileSync(path.join(dir, 'server/routers/posts.ts'), 'utf-8')).toContain(
+    expect(fs.readFileSync(path.join(dir, 'server/routers/posts.ts'), 'utf8')).toContain(
       "import * as v from 'valibot'",
     )
   })
@@ -201,7 +201,7 @@ describe('openapi-to-trpc mode resolution', () => {
    * OpenAPI parser and ts-morph. Reading the source keeps this from being a flaky benchmark.
    */
   it('loads the generators lazily, so the built-in flags stay fast', () => {
-    const source = fs.readFileSync(new URL('./index.ts', import.meta.url), 'utf-8')
+    const source = fs.readFileSync(new URL('./index.ts', import.meta.url), 'utf8')
 
     for (const heavy of ['../config/index.js', '../core/index.js']) {
       expect(source).not.toContain(`from '${heavy}'`)
@@ -212,7 +212,7 @@ describe('openapi-to-trpc mode resolution', () => {
 
 describe('openapi-to-trpc --help / --version', () => {
   it('prints the help the README shows as its CLI Reference', async () => {
-    const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf-8')
+    const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
     const marker = '`openapi-to-trpc --help`:\n\n```text\n'
     const body = readme.indexOf(marker) + marker.length
     expect(body).toBeGreaterThan(marker.length)
@@ -224,7 +224,7 @@ describe('openapi-to-trpc --help / --version', () => {
 
   it('prints the version from package.json', async () => {
     const { version } = JSON.parse(
-      fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'),
+      fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
     )
 
     const result = await runCli(['--version'])

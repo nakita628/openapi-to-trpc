@@ -1,6 +1,6 @@
 // Repo-specific convention plugin (an oxlint JS plugin using the alpha ESLint-compatible API).
 // It reads the meaning of an initializer from the AST, which a glob cannot express. The rules
-// are nakita628/hono-takibi's plugin, as is:
+// are nakita628/hono-takibi's plugin, as is, less the ones that describe its own layers:
 //   custom/effect-gen-return   every `Effect.gen` is written as
 //                              `function name(...) { return Effect.gen(function* () { ... }) }`
 //                              (a trailing `.pipe(...)` is allowed for scoping / recovery)
@@ -23,10 +23,44 @@
 //                              `orElse` and `mapError` alike; `Effect.tryPromise` is the one that
 //                              puts the failure in the error channel
 //   custom/type-pascal-case    a `type` alias is PascalCase
+//   custom/identifier-case     a variable, a parameter and a function are camelCase, PascalCase
+//                              or UPPER_SNAKE_CASE: no snake_case and no stray underscores
+//   custom/no-undeclared-dependency a bare specifier in `src` names a `dependency` or a
+//                              `peerDependency` of package.json. oxlint has no
+//                              `import/no-extraneous-dependencies`; without this a
+//                              `devDependency` reaching shipped code passes every check here
+//                              and fails at the consumer's first import
+//   custom/no-partial-assertion a test compares the whole value. The asymmetric matchers
+//                              (`expect.stringContaining`, `expect.objectContaining`, ...) bring
+//                              a partial comparison back inside `toStrictEqual`, and
+//                              `expect(code.includes('x')).toBe(true)` is `toContain` spelled as
+//                              a boolean; `jest/no-restricted-matchers` sees neither
+//   custom/no-dangling-doc-reference a comment that names a Markdown file (`README.md`,
+//                              `CONTRIBUTING.md`) names one that exists, beside the file or in a
+//                              directory above it up to the repository root. A reason that
+//                              points at a document nobody can open is no reason
 //
 // Tests are exempt from the structural rules: a test arranges and asserts imperatively when that
-// is the clearest way to spell the fixture out.
+// is the clearest way to spell the fixture out. `no-partial-assertion` is the one rule that
+// reads only tests.
+import { existsSync } from 'node:fs'
+import { builtinModules } from 'node:module'
+import path from 'node:path'
+
+import MANIFEST from '../package.json' with { type: 'json' }
+
 const TEST_FILE = /\.test\.tsx?$/u
+const SHIPPED_FILE = /(^|\/)src\//u
+// camelCase, PascalCase or UPPER_SNAKE_CASE. A leading `_` marks a binding that is taken out
+// of a rest pattern and not read, and a leading `$` is how OpenAPI spells `$ref`.
+const IDENTIFIER_CASE =
+  /^[_$]?(?:[a-z][A-Za-z0-9]*|[A-Z][A-Za-z0-9]*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)?$/u
+const DECLARED = new Set([
+  ...Object.keys(MANIFEST.dependencies),
+  ...Object.keys(MANIFEST.peerDependencies ?? {}),
+  ...Object.keys(MANIFEST.optionalDependencies ?? {}),
+])
+const BUILTINS = new Set(builtinModules)
 const PREDICATE_PREFIX = /^(is|has|can)[A-Z]/u
 const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/u
 const EFFECT_RUNNERS = new Set([
@@ -43,12 +77,113 @@ const FUNCTION_TYPES = new Set([
   'ArrowFunctionExpression',
 ])
 
+// `expect.<name>(...)`: each matches a value it has only partly seen.
+const ASYMMETRIC_MATCHERS = new Set([
+  'stringContaining',
+  'stringMatching',
+  'objectContaining',
+  'arrayContaining',
+  'any',
+  'anything',
+])
+// `expect(value.<name>(...))`: each asks a question about part of the value.
+const PARTIAL_QUESTIONS = new Set([
+  'includes',
+  'some',
+  'every',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'indexOf',
+  'lastIndexOf',
+  'startsWith',
+  'endsWith',
+  'match',
+  'matchAll',
+  'search',
+  'test',
+  'has',
+])
+
+// A Markdown file named in prose: `README.md`, `../../README.md`, `apps/todo/README.md`.
+// URLs are taken out first: the page a link names is not a file of this repository.
+const URL_IN_TEXT = /\bhttps?:\/\/\S+/gu
+const MARKDOWN_REFERENCE = /(?<![\w./-])((?:\.{1,2}\/)?[\w-]+(?:\/[\w.-]+)*\.md)(?![\w-])/gu
+
 function filenameOf(context) {
   return context.filename ?? context.getFilename?.() ?? ''
 }
 
 function isTestPath(filename) {
   return TEST_FILE.test(filename)
+}
+
+// The directories a reference may be read against: the file's own and every one above it,
+// up to the repository root (the first directory holding `.git`).
+function searchDirectoriesOf(filename) {
+  const directories = []
+  let directory = path.dirname(path.resolve(filename))
+  for (;;) {
+    directories.push(directory)
+    const parent = path.dirname(directory)
+    // oxlint-disable-next-line node/no-sync -- a rule visitor is synchronous; oxlint cannot await it
+    if (existsSync(path.join(directory, '.git')) || parent === directory) return directories
+    directory = parent
+  }
+}
+
+/** The package a bare specifier names: `@scope/name/sub` is `@scope/name`, `name/sub` is `name`. */
+function packageOf(specifier) {
+  const segments = specifier.split('/')
+  return specifier.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]
+}
+
+function isBareSpecifier(specifier) {
+  return !specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('node:')
+}
+
+/** Every identifier a binding pattern declares. */
+function bindingsOf(pattern) {
+  if (!pattern) return []
+  if (pattern.type === 'Identifier') return [pattern]
+  if (pattern.type === 'AssignmentPattern') return bindingsOf(pattern.left)
+  if (pattern.type === 'RestElement') return bindingsOf(pattern.argument)
+  if (pattern.type === 'TSParameterProperty') return bindingsOf(pattern.parameter)
+  if (pattern.type === 'ArrayPattern') return pattern.elements.flatMap(bindingsOf)
+  if (pattern.type === 'ObjectPattern') {
+    return pattern.properties.flatMap((property) =>
+      bindingsOf(property.type === 'RestElement' ? property : property.value),
+    )
+  }
+  return []
+}
+
+function isExpectCall(node) {
+  return (
+    node.type === 'CallExpression' &&
+    node.callee.type === 'Identifier' &&
+    node.callee.name === 'expect'
+  )
+}
+
+/** The partial question an `expect(...)` argument asks, if it asks one: `includes`, `some`, ... */
+function partialQuestionOf(node) {
+  if (!node) return null
+  if (node.type === 'ChainExpression') return partialQuestionOf(node.expression)
+  if (node.type === 'UnaryExpression') return partialQuestionOf(node.argument)
+  if (node.type === 'LogicalExpression') {
+    return partialQuestionOf(node.left) ?? partialQuestionOf(node.right)
+  }
+  if (
+    node.type === 'CallExpression' &&
+    node.callee.type === 'MemberExpression' &&
+    node.callee.property.type === 'Identifier' &&
+    PARTIAL_QUESTIONS.has(node.callee.property.name)
+  ) {
+    return node.callee.property.name
+  }
+  return null
 }
 
 function effectMember(node) {
@@ -290,6 +425,146 @@ export default {
               node: node.id,
               message: `Name the type \`${node.id.name}\` in PascalCase, the way every other type here is written.`,
             })
+          },
+        }
+      },
+    },
+    // Purpose: keep one casing for bindings: no snake_case and no stray underscores.
+    // NG:      const schema_name = toName(ref)
+    // NG:      function load(path_: string) { ... }
+    // OK:      const schemaName = toName(ref)
+    // OK:      const UserSchema = z.object({})   // PascalCase for a schema or a class
+    // OK:      const MAX_DEPTH = 10              // UPPER_SNAKE_CASE for a module constant
+    'identifier-case': {
+      meta: { docs: { description: 'bindings are camelCase, PascalCase or UPPER_SNAKE_CASE' } },
+      create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        function check(identifiers) {
+          for (const identifier of identifiers) {
+            if (IDENTIFIER_CASE.test(identifier.name)) continue
+            context.report({
+              node: identifier,
+              message: `Name \`${identifier.name}\` in camelCase (PascalCase for a schema or a class, UPPER_SNAKE_CASE for a module constant). An underscore inside a name is the casing of another language, and one at either end promises a privacy JavaScript does not keep.`,
+            })
+          }
+        }
+        function checkFunction(node) {
+          check([...(node.id ? [node.id] : []), ...node.params.flatMap(bindingsOf)])
+        }
+        return {
+          VariableDeclarator(node) {
+            check(bindingsOf(node.id))
+          },
+          FunctionDeclaration: checkFunction,
+          FunctionExpression: checkFunction,
+          ArrowFunctionExpression: checkFunction,
+          CatchClause(node) {
+            check(bindingsOf(node.param))
+          },
+        }
+      },
+    },
+    // Purpose: make shipped code import only what a consumer has installed.
+    // NG:      import { describe } from 'vite-plus/test'   // a devDependency, missing at the consumer
+    // NG:      import fs from 'fs'                         // a Node built-in without `node:`
+    // OK:      import { Effect } from 'effect'             // a dependency in package.json
+    // OK:      import fs from 'node:fs'
+    'no-undeclared-dependency': {
+      meta: { docs: { description: 'shipped code imports only declared dependencies' } },
+      create(context) {
+        const filename = filenameOf(context)
+        if (isTestPath(filename) || !SHIPPED_FILE.test(filename.replaceAll('\\', '/'))) return {}
+        function check(source) {
+          if (source?.type !== 'Literal' || typeof source.value !== 'string') return
+          if (!isBareSpecifier(source.value)) return
+          const name = packageOf(source.value)
+          if (DECLARED.has(name)) return
+          context.report({
+            node: source,
+            message: BUILTINS.has(name)
+              ? `Import the Node built-in as \`node:${source.value}\`.`
+              : `\`${name}\` is not a \`dependency\` or \`peerDependency\` of package.json, so it is not installed where this package is. Declare it, or keep the import out of \`src\`.`,
+          })
+        }
+        return {
+          ImportDeclaration(node) {
+            check(node.source)
+          },
+          ExportNamedDeclaration(node) {
+            check(node.source)
+          },
+          ExportAllDeclaration(node) {
+            check(node.source)
+          },
+          ImportExpression(node) {
+            check(node.source)
+          },
+        }
+      },
+    },
+    // Purpose: make a test compare the whole value, so a regression in the rest cannot pass.
+    // NG:      expect(code.includes('z.string()')).toBe(true)
+    // NG:      expect(result).toStrictEqual(expect.objectContaining({ ok: true }))
+    // OK:      expect(code).toBe("export const NameSchema = z.string()")
+    'no-partial-assertion': {
+      meta: { docs: { description: 'a test compares the whole value' } },
+      create(context) {
+        if (!isTestPath(filenameOf(context))) return {}
+        return {
+          CallExpression(node) {
+            if (isExpectCall(node)) {
+              const question = partialQuestionOf(node.arguments[0])
+              if (question) {
+                context.report({
+                  node,
+                  message: `\`expect(value.${question}(...))\` checks one part of the value and lets a regression in the rest pass. Compare the whole value with toBe / toStrictEqual.`,
+                })
+              }
+              return
+            }
+            const name =
+              node.callee.type === 'MemberExpression' &&
+              node.callee.object.type === 'Identifier' &&
+              node.callee.object.name === 'expect' &&
+              node.callee.property.type === 'Identifier'
+                ? node.callee.property.name
+                : null
+            if (name && ASYMMETRIC_MATCHERS.has(name)) {
+              context.report({
+                node,
+                message: `\`expect.${name}(...)\` matches a value it has only partly seen. Write the whole expected value out.`,
+              })
+            }
+          },
+        }
+      },
+    },
+    // Purpose: keep a comment from pointing at a Markdown file that does not exist.
+    // oxlint-disable-next-line custom/no-dangling-doc-reference -- the NG example names a missing file on purpose
+    // NG:      // `as OpenAPI` is allowed (CLAUDE.md type safety #1).   <- no CLAUDE.md
+    // OK:      // `as OpenAPI` is the single sanctioned cast in `src`.
+    'no-dangling-doc-reference': {
+      meta: { docs: { description: 'a comment names only Markdown files that exist' } },
+      create(context) {
+        const filename = filenameOf(context)
+        return {
+          Program() {
+            const directories = searchDirectoriesOf(filename)
+            for (const comment of context.sourceCode.getAllComments()) {
+              const text = comment.value.replaceAll(URL_IN_TEXT, '')
+              for (const [, reference] of text.matchAll(MARKDOWN_REFERENCE)) {
+                if (
+                  // oxlint-disable-next-line node/no-sync -- a rule visitor is synchronous; oxlint cannot await it
+                  directories.some((directory) => existsSync(path.join(directory, reference)))
+                ) {
+                  continue
+                }
+                context.report({
+                  loc: comment.loc,
+                  message: `\`${reference}\` does not exist beside this file or in any directory above it. Write the reason out here, or name the document that holds it.`,
+                })
+              }
+            }
           },
         }
       },

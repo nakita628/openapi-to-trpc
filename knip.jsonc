@@ -1,0 +1,48 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // Knip finds unused files, dependencies and exports (`pnpm knip`, also part of `pnpm lint`).
+  // Everything below is something the import graph cannot see: a file a CLI reads by name, a
+  // package that only source text written at runtime imports. An entry here needs its reason
+  // beside it; code that is simply unused is deleted instead.
+  "workspaces": {
+    ".": {
+      // The plugin reads `-r <module>` out of every script that names markdownlint-cli2, and
+      // the `fix` script also runs `vp run -r check`: it reports `check` as a rules module
+      // that is not installed. .markdownlint-cli2.jsonc loads no module, so nothing is lost.
+      "markdownlint": false,
+    },
+    "packages/openapi-to-trpc": {
+      "ignoreDependencies": [
+        // The provider `test.coverage` in vite.config.ts would load. Coverage is not run by any
+        // script, so it is not installed.
+        "@vitest/coverage-v8",
+      ],
+    },
+    "test": {
+      "ignoreDependencies": [
+        // Imported by the routers, schemas and clients setup.ts generates into __generated__
+        // (gitignored), one validator library per run: the specifiers are in files that do
+        // not exist until the suite has generated, and the packages must be installed.
+        "@trpc/client",
+        "arktype",
+        "superjson",
+        "valibot",
+        "zod",
+      ],
+    },
+    "apps/todo": {
+      "entry": [
+        // Read by the `openapi-to-trpc` CLI (`pnpm generate`).
+        "openapi-to-trpc.config.ts",
+        // Generated for the application to import (`RouterInputs` / `RouterOutputs`); the
+        // example itself has no caller that needs them.
+        "src/types.ts",
+      ],
+      "ignoreIssues": {
+        // Generated from openapi.yaml: every schema of the document is exported, whether or
+        // not a router reads it.
+        "src/components/index.ts": ["exports", "types"],
+      },
+    },
+  },
+}

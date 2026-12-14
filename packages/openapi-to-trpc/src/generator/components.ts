@@ -74,9 +74,10 @@ const MAKERS: {
   headers: makeHeadersDeclarations,
   responses: makeResponsesDeclarations,
   requestBodies: makeRequestBodiesDeclarations,
-  examples: (c, _adapter, options) => makeExamplesDeclarations(c, options),
-  securitySchemes: (c, _adapter, options) => makeSecuritySchemesDeclarations(c, options),
-  links: (c, _adapter, options) => makeLinksDeclarations(c, options),
+  examples: (components, _adapter, options) => makeExamplesDeclarations(components, options),
+  securitySchemes: (components, _adapter, options) =>
+    makeSecuritySchemesDeclarations(components, options),
+  links: (components, _adapter, options) => makeLinksDeclarations(components, options),
   callbacks: makeCallbacksDeclarations,
   pathItems: makePathItemsDeclarations,
   mediaTypes: makeMediaTypesDeclarations,

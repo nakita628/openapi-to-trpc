@@ -447,7 +447,7 @@ describe('makeFiles client', () => {
     expect(code?.at(-1)).toBe(
       `export const client=createTRPCClient<typeof appRouter>({links:[httpBatchLink({url:${url},transformer})]})`,
     )
-    expect(code).toStrictEqual(expect.arrayContaining(lines))
+    for (const line of lines) expect(code).toContain(line)
   })
 
   it('imports the router type from client.import and passes credentials through fetch', async () => {
@@ -484,7 +484,7 @@ describe('fileNameCase', () => {
   let dir = ''
   const routes = () => path.join(dir, 'routes')
   const list = () => fs.readdirSync(routes()).sort()
-  const read = (file: string) => fs.readFileSync(path.join(routes(), file), 'utf-8')
+  const read = (file: string) => fs.readFileSync(path.join(routes(), file), 'utf8')
   const generate = (value: object = {}) =>
     run({
       input: path.join(dir, 'events.yaml'),
@@ -705,7 +705,7 @@ export const appRouter = t.router({
   it('fails when the router directory cannot be listed', async () => {
     fs.writeFileSync(routes(), '')
     expect(await generate().catch((error: unknown) => error)).toBeInstanceOf(Error)
-    expect(fs.readFileSync(routes(), 'utf-8')).toBe('')
+    expect(fs.readFileSync(routes(), 'utf8')).toBe('')
   })
 
   it('takes no generated file of the router directory for the file of a router', async () => {
@@ -849,7 +849,7 @@ describe('openapiToTrpc', () => {
     }
     const router = path.join(dir, 'routes/user-profiles.ts')
     await run(value)
-    const stub = fs.readFileSync(router, 'utf-8')
+    const stub = fs.readFileSync(router, 'utf8')
     const implemented = stub.replace(
       /\.query\(\(\) => \{\s*throw new TRPCError\(\{ code: 'NOT_IMPLEMENTED' \}\)\s*\}\)/u,
       ".query(({ input }) => ({ user: { id: input.userId, name: 'Ada' } }))",
@@ -857,7 +857,7 @@ describe('openapiToTrpc', () => {
     expect(implemented).not.toBe(stub)
     fs.writeFileSync(router, implemented)
     await run(value)
-    expect(fs.readFileSync(router, 'utf-8')).toBe(implemented)
+    expect(fs.readFileSync(router, 'utf8')).toBe(implemented)
     fs.rmSync(dir, { recursive: true })
   })
 
@@ -871,11 +871,11 @@ describe('openapiToTrpc', () => {
     await run(value)
     fs.writeFileSync(
       router,
-      `import type { AnyRouter } from '@trpc/server'\nimport { GoneSchema } from '../components'\n${fs.readFileSync(router, 'utf-8')}`,
+      `import type { AnyRouter } from '@trpc/server'\nimport { GoneSchema } from '../components'\n${fs.readFileSync(router, 'utf8')}`,
     )
     await run(value)
     const imports = fs
-      .readFileSync(router, 'utf-8')
+      .readFileSync(router, 'utf8')
       .split('\n')
       .filter((line) => line.startsWith('import '))
     expect(imports).toStrictEqual([
@@ -896,23 +896,24 @@ describe('openapiToTrpc', () => {
       output: path.join(dir, 'server/src/routes'),
       components: { schemas: { output: path.join(dir, 'components/src/index.ts') } },
     }
-    expect(await runError(value)).toMatchObject({
+    const error = await runError(value)
+    expect({ _tag: error._tag, message: error.message }).toStrictEqual({
       _tag: 'GenerateError',
-      message: expect.stringContaining(
-        'output imports components.schemas from another package: set components.schemas.package',
-      ),
+      message: `output imports components.schemas from another package: set components.schemas.package to the name of the package ${path.relative(process.cwd(), value.components.schemas.output)} is written into.`,
     })
     await run({
       ...value,
       components: { schemas: { ...value.components.schemas, package: '@packages/components' } },
     })
-    expect(fs.readFileSync(path.join(dir, 'server/src/routes/posts.ts'), 'utf-8')).toContain(
+    expect(fs.readFileSync(path.join(dir, 'server/src/routes/posts.ts'), 'utf8')).toContain(
       "from '@packages/components'",
     )
     fs.rmSync(dir, { recursive: true })
   })
 
   it('reports an unreadable input', async () => {
-    expect(await runError({ input: 'missing.yaml' })).toMatchObject({ _tag: 'GenerateError' })
+    // The message is the parser's own and names the absolute path, so the tag is what is held.
+    const error = await runError({ input: 'missing.yaml' })
+    expect(error._tag).toBe('GenerateError')
   })
 })

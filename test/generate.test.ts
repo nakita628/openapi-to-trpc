@@ -113,7 +113,7 @@ describe('generated routers', () => {
   })
 
   it('does not annotate effect recursive schemas as Codec<any>', () => {
-    const code = fs.readFileSync(path.join(OUT, 'recursive/effect/components.ts'), 'utf-8')
+    const code = fs.readFileSync(path.join(OUT, 'recursive/effect/components.ts'), 'utf8')
     expect(code).not.toContain('Schema.Codec<any>')
   })
 
@@ -122,7 +122,7 @@ describe('generated routers', () => {
     const output = (() => {
       try {
         return execFileSync(path.join(dir, 'node_modules/.bin/tsc'), ['-p', dir], {
-          encoding: 'utf-8',
+          encoding: 'utf8',
         })
       } catch (error) {
         return error instanceof Error && 'stdout' in error ? String(error.stdout) : String(error)

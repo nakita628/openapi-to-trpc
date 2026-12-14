@@ -355,7 +355,7 @@ Lint and tests run from the repository root:
 
 ```bash
 pnpm check   # vp fmt, oxlint and type checks per workspace, then `pnpm lint`
-pnpm lint    # markdownlint, textlint, cspell, secretlint, then actionlint and zizmor
+pnpm lint    # markdownlint, textlint, cspell, secretlint, actionlint and zizmor, then knip
 pnpm test    # unit tests, the generated routers of every validator library, then apps/todo
 pnpm build   # packs packages/openapi-to-trpc into dist
 ```

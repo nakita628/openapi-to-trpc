@@ -8,7 +8,8 @@
     "build": "vp run --filter ./packages/openapi-to-trpc build",
     "check": "vp fmt --check && vp run -r check && pnpm lint",
     "fix": "vp fmt && vp run -r check --fix && markdownlint-cli2 --fix && textlint --fix --ignore-path .gitignore '**/*.md'",
-    "lint": "pnpm lint:md && pnpm lint:text && pnpm lint:spell && pnpm lint:secret && pnpm lint:actions",
+    "lint": "pnpm lint:md && pnpm lint:text && pnpm lint:spell && pnpm lint:secret && pnpm lint:actions && pnpm knip",
+    "knip": "knip --treat-config-hints-as-errors",
     "lint:md": "markdownlint-cli2",
     "lint:text": "textlint --ignore-path .gitignore '**/*.md'",
     "lint:spell": "cspell --no-progress --dot '**'",
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@textlint-rule/textlint-rule-no-unmatched-pair": "2.0.4",
     "cspell": "10.7.0",
+    "knip": "6.55.0",
     "markdownlint-cli2": "0.24.2",
     "secretlint": "14.1.0",
     "textlint": "16.1.4",

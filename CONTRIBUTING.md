@@ -39,6 +39,7 @@ scripts/actionlint.ts         downloads a pinned actionlint, verifies its checks
 scripts/zizmor.ts             downloads a pinned zizmor (workflow security audit), verifies it, runs it
 vite.config.ts                formatting only (printWidth 100, single quotes, no semicolons);
                               every workspace inherits it
+knip.jsonc                    what knip cannot see in the import graph, each entry with its reason
 renovate.json                 dependency updates (Saturdays, Asia/Tokyo); see the CI rule
 .github/workflows/test.yml    CI (Test): build, every test suite, then `vp run check`
 .github/workflows/lint.yml    CI (Lint): `vp run lint`
@@ -56,15 +57,15 @@ release-please-config.json    how release-please works the next version out
 
 Run these from the repository root.
 
-| Goal                                                                     | Command                                                                    |
-| ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Install dependencies                                                     | `pnpm install --frozen-lockfile`                                           |
-| Everything CI checks (format, oxlint and type checks, then every linter) | `pnpm check`                                                               |
-| Autofix formatting, oxlint, markdownlint and textlint                    | `pnpm fix`                                                                 |
-| Linters (markdownlint, textlint, cspell, secretlint, actionlint, zizmor) | `pnpm lint`                                                                |
-| Every test suite (package, `test/`, then `apps/*`)                       | `pnpm test`                                                                |
-| Build `dist`                                                             | `pnpm build`                                                               |
-| One test file                                                            | `pnpm --filter ./packages/openapi-to-trpc exec vp test src/<path>.test.ts` |
+| Goal                                                                           | Command                                                                    |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Install dependencies                                                           | `pnpm install --frozen-lockfile`                                           |
+| Everything CI checks (format, oxlint and type checks, then every linter)       | `pnpm check`                                                               |
+| Autofix formatting, oxlint, markdownlint and textlint                          | `pnpm fix`                                                                 |
+| Linters (markdownlint, textlint, cspell, secretlint, actionlint, zizmor, knip) | `pnpm lint`                                                                |
+| Every test suite (package, `test/`, then `apps/*`)                             | `pnpm test`                                                                |
+| Build `dist`                                                                   | `pnpm build`                                                               |
+| One test file                                                                  | `pnpm --filter ./packages/openapi-to-trpc exec vp test src/<path>.test.ts` |
 
 - `pnpm check` runs `vp check` in every workspace: oxfmt, oxlint with type-aware rules, and the
   TypeScript type check (`typeCheck: true`). Its summary line says `no warnings or lint errors`
@@ -247,6 +248,16 @@ Effect-specific shapes are in the Effect rule.
 - A pure boolean predicate reads as a question: **`is*` / `has*` / `can*`**
   (`custom/predicate-is-name`).
 - A `type` alias is **PascalCase** (`custom/type-pascal-case`).
+- A variable, a parameter and a function are camelCase, PascalCase or UPPER_SNAKE_CASE
+  (`custom/identifier-case`). A name is at least two letters outside the conventional
+  one-letter ones (`id-length`), and never a vague one such as `data`, `tmp` or `res`
+  (`id-denylist`).
+- A condition is a boolean or an explicit comparison (`typescript/strict-boolean-expressions`;
+  an optional string may stand as one), and never a question the types already answer
+  (`typescript/no-unnecessary-condition`).
+- `src` imports only a `dependency` of `package.json` (`custom/no-undeclared-dependency`), and a
+  comment that names a Markdown file points at one that exists
+  (`custom/no-dangling-doc-reference`).
 - Initialize at the declaration (`init-declarations`). No reassigning or writing through a
   parameter (`no-param-reassign` with `props: true`), no `++` (`no-plusplus`; use `+= 1`).
 - No `await` inside a loop (`no-await-in-loop`): run independent work together
@@ -406,6 +417,14 @@ fixture out most clearly. Two more are specific to this repository:
 - **Tests run Effects directly** (`custom/no-effect-run` exempts them): provide
   `NodeServices.layer` and `Effect.runPromise`, or `Effect.runSync` for a pure decode. For a
   failure, `Effect.flip` and assert the tagged error (`{ _tag: 'ConfigError', message }`).
+  Take `_tag` and `message` off the error and compare those: `toStrictEqual` between two
+  tagged errors passes whatever their messages are.
+- **A test compares the whole value** with `toBe` / `toStrictEqual`. Snapshots, `toEqual`,
+  `toMatch`, `toMatchObject`, `toHaveProperty`, `toBeDefined`, `toBeTruthy` and `toBeFalsy` are
+  reported (`jest/no-restricted-matchers`), and so are the asymmetric matchers and
+  `expect(code.includes('x')).toBe(true)` (`custom/no-partial-assertion`). `toContain` is the
+  one partial matcher left, for a line of a generated file; `test/` also keeps `toMatchObject`,
+  for the `code` of a rejected call.
 - Test files sit outside `tsconfig.json`, so type-aware lint sees a default lib without
   `toSorted`. `.sort()` on a fresh array is allowed there (`unicorn/no-array-sort` is off for
   tests only).
@@ -544,8 +563,9 @@ Test, Lint and the two release workflows are hekireki's; Delete closed branch is
 ### Editing the lint configuration
 
 The `lint` block of `packages/openapi-to-trpc/vite.config.ts` is the standard this repository
-holds itself to, and its comments explain the choices. `test/vite.config.ts` has a smaller lint
-block of its own for the suite.
+holds itself to, and its comments explain the choices. `test/vite.config.ts` holds the suite to
+the same list, less the rules that describe the layers of `src`. `apps/todo` keeps a short list:
+its generated files are committed as the generator writes them.
 
 - Adding a rule: place it in the section it belongs to and, if the reason is not obvious from its
   name, write the reason above it. Then run `pnpm check` and fix what it reports in the code —
@@ -559,11 +579,22 @@ block of its own for the suite.
 - `plugins` replaces oxlint's defaults, so the defaults are restated there — do not drop one
   while adding another.
 - A new `src/` directory gets its `no-restricted-imports` override (see the architecture rule).
+- The size limits are the tightest that hold today: `import/max-dependencies`, `max-depth`,
+  `max-nested-callbacks` and `max-classes-per-file`. Code that needs more is split, not given a
+  higher limit.
+
+### knip
+
+`pnpm knip` (part of `pnpm lint`) reports unused files, dependencies and exports across the
+workspaces. Code that is unused is deleted. `knip.jsonc` lists only what the import graph cannot
+see — a file a CLI reads by name, a package only generated code imports — and each entry has its
+reason beside it.
 
 ### The oxlint plugin
 
-`packages/openapi-to-trpc/lint/custom.js` is hono-takibi's plugin, as is: the Effect program
-shape, function declarations, predicate and type naming. It is an oxlint JS plugin: untyped
+`packages/openapi-to-trpc/lint/custom.js` is hono-takibi's plugin, as is, less the rules that
+describe hono-takibi's own layers: the Effect program shape, function declarations, naming,
+declared dependencies, whole-value assertions and comments that name a document. It is an oxlint JS plugin: untyped
 ESTree in, a default export out. A change to it is better made in hono-takibi first and copied
 here, so the two stay one standard. When a rule is added:
 

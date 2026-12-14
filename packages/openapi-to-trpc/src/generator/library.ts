@@ -8,7 +8,7 @@ export type Library = 'zod' | 'valibot' | 'arktype' | 'effect'
  * - `standard`: wraps a validator into something tRPC accepts (a Standard Schema).
  */
 export const LIBRARIES: {
-  readonly [L in Library]: {
+  readonly [Name in Library]: {
     readonly uses: RegExp
     readonly standard: (expr: string) => string
   }

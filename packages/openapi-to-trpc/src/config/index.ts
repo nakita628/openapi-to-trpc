@@ -278,12 +278,15 @@ const ConfigSchema = Schema.Struct({
     }),
   ),
   format: Schema.optionalKey(
-    Schema.declare<FormatConfig>((u): u is FormatConfig => typeof u === 'object' && u !== null, {
-      title: 'Formatter options',
-      description:
-        'oxfmt `FormatConfig` applied to every generated file. Defaults to printWidth 100, single quotes, no semicolons.',
-      examples: [{ printWidth: 80, semi: true }],
-    }),
+    Schema.declare<FormatConfig>(
+      (input): input is FormatConfig => typeof input === 'object' && input !== null,
+      {
+        title: 'Formatter options',
+        description:
+          'oxfmt `FormatConfig` applied to every generated file. Defaults to printWidth 100, single quotes, no semicolons.',
+        examples: [{ printWidth: 80, semi: true }],
+      },
+    ),
   ),
   components: Schema.optionalKey(
     Schema.Struct({

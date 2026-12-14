@@ -149,7 +149,8 @@ describe('parseConfig', () => {
       'client.output and output both write to src/routes/index.ts. Give each its own output path.',
     ],
   ])('rejects %j', (config, message) => {
-    expect(Effect.runSync(Effect.flip(parseConfig(config)))).toMatchObject({
+    const error = Effect.runSync(Effect.flip(parseConfig(config)))
+    expect({ _tag: error._tag, message: error.message }).toStrictEqual({
       _tag: 'ConfigError',
       message: `Invalid config: ${message}`,
     })
@@ -166,7 +167,7 @@ describe('defineConfig', () => {
 describe('package exports', () => {
   it('exposes defineConfig from the package root and from /config', () => {
     const pkg = JSON.parse(
-      fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'),
+      fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
     ) as {
       exports: { [key: string]: { import: string; types: string } }
     }
@@ -182,7 +183,7 @@ describe('package exports', () => {
   })
 
   it('documents defineConfig as an import from the package root', () => {
-    const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf-8')
+    const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
     expect(readme).toContain("import { defineConfig } from 'openapi-to-trpc'")
     expect(readme).not.toContain("from 'openapi-to-trpc/config'")
   })

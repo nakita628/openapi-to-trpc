@@ -37,7 +37,9 @@ const LAYOUTS = {
 
 // What the arktype and effect clients read the base URL from: an environment module of the
 // user's, and the `import.meta.env` a bundler such as Vite types.
-const ENVIRONMENT: { readonly [schema: string]: readonly [file: string, code: string] } = {
+const ENVIRONMENT: {
+  readonly [schema: string]: readonly [file: string, code: string] | undefined
+} = {
   arktype: ['env.ts', "export const env = { API_URL: 'http://localhost/trpc' }\n"],
   effect: [
     'vite-env.d.ts',
@@ -111,7 +113,9 @@ export default async function setup() {
       const root = path.join(OUT, schema)
       await generate('openapi.yaml', schema, root, components, client, { 'posts.ts': POSTS })
       const environment = ENVIRONMENT[schema]
-      if (environment) fs.writeFileSync(path.join(root, environment[0]), environment[1])
+      if (environment !== undefined) {
+        fs.writeFileSync(path.join(root, environment[0]), environment[1])
+      }
     }),
     ...['zod', 'valibot', 'arktype', 'effect'].map((schema) =>
       generate('recursive.yaml', schema, path.join(OUT, 'recursive', schema), {

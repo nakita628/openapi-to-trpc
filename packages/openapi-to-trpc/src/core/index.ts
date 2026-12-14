@@ -371,7 +371,7 @@ function makeComponentFiles(
   )
   if (declarations.length === 0) return []
   if (!split) {
-    const code = declarations.map((d) => d.code).join('\n\n')
+    const code = declarations.map((declaration) => declaration.code).join('\n\n')
     return [{ path: output, code: makeModule(code, context, toSchemas(name, output)) }]
   }
   return [
