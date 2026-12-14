@@ -74,7 +74,7 @@ Run these from the repository root.
 - `apps/todo` is regenerated with its own `pnpm generate`, which runs the built CLI: `pnpm build`
   first. A change to the generated output updates the files it commits in the same change; its
   tests run against them.
-- `scripts/*.ts` run on Node's own TypeScript support, so they need Node 24 (CI uses it).
+- `scripts/*.ts` run on Node's own TypeScript support, so they need Node 24 or later (CI uses 26).
 
 ## Definition of done
 
@@ -518,7 +518,7 @@ Test, Lint and the two release workflows are hekireki's; Delete closed branch is
 - `permissions` stays minimal (`contents: read`); a job that needs more says why beside them.
   Checkout uses `persist-credentials: false`, except the release job that pushes the tag.
 - setup-vp puts `vp` on `PATH`, not `pnpm`: a step runs a root script as `vp run <script>`, which
-  hands its pnpm to the script. Node is 24, which runs `scripts/*.ts` directly.
+  hands its pnpm to the script. Node is 26, which runs `scripts/*.ts` directly.
 - actionlint (`scripts/actionlint.ts`) and zizmor (`scripts/zizmor.ts`) download a pinned release
   and verify its sha256. Bumping one means changing `VERSION` and **every checksum** together:
   actionlint's from the release's `*_checksums.txt`, zizmor's from each asset's `digest` in the
