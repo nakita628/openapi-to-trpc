@@ -2,6 +2,7 @@ import { Project, SyntaxKind } from 'ts-morph'
 import type {
   ImportDeclaration,
   Node,
+  ObjectLiteralElementLike,
   ObjectLiteralExpression,
   PropertyAssignment,
   SourceFile,
@@ -191,7 +192,7 @@ function appendMissing(prev: SourceFile, next: SourceFile, end: number): Edit {
 function mergeProcedures(prev: ObjectLiteralExpression, next: ObjectLiteralExpression) {
   const generated = new Map(findProcedures(next).map((procedure) => [procedure.name, procedure]))
   const procedures = findProcedures(prev)
-  const removed = new Set<Node>(
+  const removed = new Set<ObjectLiteralElementLike>(
     procedures
       .filter((procedure) => !generated.has(procedure.name))
       .map((procedure) => procedure.property),
@@ -277,7 +278,7 @@ function findContract(node: Node): ReadonlyMap<string, Edit> {
   return new Map([...nearer, [method, { start, end, text }]])
 }
 
-function hasComma(property: Node) {
+function hasComma(property: ObjectLiteralElementLike) {
   return property.getNextSiblingIfKind(SyntaxKind.CommaToken) !== undefined
 }
 

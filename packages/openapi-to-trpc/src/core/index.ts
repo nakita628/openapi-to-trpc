@@ -193,9 +193,9 @@ function emit(file: GeneratedFile, options: FormatConfig | undefined) {
   })
 }
 
-/** A router file name with its case, `-` and `_` ignored, by which two names are compared. */
+/** A router file name with its case and all but letters and digits ignored, to compare two. */
 function looseName(name: string) {
-  return name.replaceAll(/[-_]/gu, '').toLowerCase()
+  return name.replaceAll(/[^0-9A-Za-z]/gu, '').toLowerCase()
 }
 
 /** The routers of `routers` a router file declares: `users` for `const usersRouter = …`. */
@@ -212,7 +212,8 @@ function declaredRouters(code: string, routers: ReadonlySet<string>) {
  * A router stays in the file that declares it (`const usersRouter`): a project written in one
  * case keeps its files when `fileNameCase` is switched, and so does a file renamed by hand.
  * Among several such files the one named as expected comes first, then one whose name matches
- * once case, `-` and `_` are ignored. A file is never handed to another router than the one it
+ * once case and every character that is not a letter or a digit are ignored (`v1.0` and
+ * `.well-known` for `v10` and `well-known`, as takibi-hono matches its handler files). A file is never handed to another router than the one it
  * holds, and a file that merely has a similar name (a helper) is not a router file. A router no
  * file declares takes the file named as expected when that declares no generated router, and is
  * otherwise new: it gets the expected name, numbered (`users-2`) when that is taken. No file is
