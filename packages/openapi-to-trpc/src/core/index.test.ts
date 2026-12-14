@@ -9,7 +9,8 @@ import type { OpenAPI, Operation } from 'oas-truth'
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 
 import { parseConfig } from '../config/index.js'
-import { makeFiles, openapiToTrpc } from './index.js'
+import { makeFiles } from './files.js'
+import { openapiToTrpc } from './index.js'
 
 const input = path.resolve(import.meta.dirname, '../../../../test/specs/openapi.yaml')
 

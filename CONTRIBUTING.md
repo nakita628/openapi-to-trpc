@@ -150,13 +150,14 @@ the `lint` block of `packages/openapi-to-trpc/vite.config.ts`, each carrying a m
 what the directory may import:
 
 ```text
+layer 0  constants                (what two layers would each spell out: imports nothing)
 layer 0  utils                    (standalone functions: imports nothing at all)
 layer 1  helper -> utils          (the one place that calls oxc-parser)
-layer 2  config                   (leaf: nothing internal)
+layer 2  config -> constants
 layer 2  merge -> helper, utils   (pure: no node:fs)
 layer 2  generator -> helper, utils   (pure: its own modules besides, no node:fs)
 layer 3  core -> config, generator, merge, helper, utils
-layer 4  cli -> config, core      (both loaded lazily, through import())
+layer 4  cli -> config, core      (both loaded lazily, through import()), constants
 entry    src/index.ts -> cli
 ```
 
@@ -177,12 +178,13 @@ second. A new `src/` directory gets its own override.
 
 | Directory    | Owns                                                                                                                                                                                                                                                            | Never does                                          |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `config/`    | the config schema, `defineConfig`, `parseConfig`, `readConfig`, `ConfigError`                                                                                                                                                                                   | import anything internal                            |
+| `constants/` | what two layers would otherwise each spell out: `COMPONENT_NAMES`, `INPUT_EXTENSIONS`, `DEFAULT_CONFIG_FILE`                                                                                                                                                    | import anything; hold what one module alone reads   |
+| `config/`    | the config schema, `defineConfig`, `parseConfig`, `readConfig`, `ConfigError`                                                                                                                                                                                   | import anything but `constants`                     |
 | `generator/` | code builders: `components.ts` (every component kind, imports), `router.ts` (procedures, routers, `appRouter`, router types), `library.ts` (what each validator library needs on top of oas-truth), `client.ts` (the typed tRPC client) — string in, string out | touch the filesystem or run an Effect               |
 | `merge/`     | `mergeRouter`: a regenerated router merged into what the user already wrote                                                                                                                                                                                     | know about OpenAPI                                  |
 | `utils/`     | standalone string and list functions (`capitalize`, `words`, `toKebabCase`, `looseName`, `uniqueNames`, `applyEdits`, `skipTrivia`)                                                                                                                             | import anything, share a constant, call one another |
 | `helper/`    | `syntax.ts`: a TypeScript module parsed with oxc-parser, and what a caller reads off its tree (top-level variables, imports, object properties, method calls)                                                                                                   | know what a router is                               |
-| `core/`      | `makeFiles` (config + document → every file, pure) and `openapiToTrpc` (the Effect program: parse, build, merge, format, write)                                                                                                                                 | parse the command line                              |
+| `core/`      | `files.ts`: `makeFiles` (config + document → every file, pure); `match.ts`: `matchRouterFiles` (the file each router is in, pure); `index.ts`: `openapiToTrpc` (the Effect program: parse, build, merge, format, write)                                         | parse the command line                              |
 | `cli/`       | the `openapi-to-trpc` command on `effect/cli`                                                                                                                                                                                                                   | generator logic                                     |
 
 ### What comes from oas-truth
@@ -776,7 +778,7 @@ commit when asked.
 2. Add the field to `ConfigSchema` in `src/config/index.ts`, with its default as
    `Schema.withDecodingDefault`, an `annotate({ title, description, examples })`, and a check
    whose message names the field. A rule across fields is a `Schema.makeFilter`.
-3. Thread it through `makeFiles` in `src/core/index.ts` into the pure builders in `generator/`,
+3. Thread it through `makeFiles` in `src/core/files.ts` into the pure builders in `generator/`,
    respecting the layering.
 4. If it should be reachable without a config file, add the flag to `commandLine` in
    `src/cli/index.ts` and paste the new `--help` into the README.
