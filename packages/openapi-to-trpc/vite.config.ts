@@ -425,9 +425,9 @@ export default defineConfig({
       // A type import and a value import of one module stay two statements
       // (`import/consistent-type-specifier-style`); anything else is one.
       'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }],
-      // A ratchet, not a target: the widest module today (src/core) imports 10 others, and a
-      // module that needs more is doing the work of two.
-      'import/max-dependencies': ['error', { max: 10 }],
+      // A ratchet, not a target: the widest module today (src/core/files.ts) imports 8 others,
+      // and a module that needs more is doing the work of two.
+      'import/max-dependencies': ['error', { max: 8 }],
       // The process is configured by a config file and flags, never by the environment,
       // and only the CLI entry decides when it ends.
       'node/no-process-env': 'error',
@@ -676,8 +676,9 @@ export default defineConfig({
       'jest/no-untyped-mock-factory': 'error',
       'jest/no-unneeded-async-expect-function': 'error',
     },
-    // Architecture: cli → core → (config, generator, merge) → helper → utils. Each directory may
-    // import only the siblings named in its message; the regexes match relative specifiers only.
+    // Architecture: cli → core → (config, generator, merge) → helper → utils, and `constants`
+    // under all of them. Each directory may import only the siblings named in its message; the
+    // regexes match relative specifiers only.
     overrides: [
       {
         // Size ratchets for shipped code. The limits are the tightest that hold today: the
@@ -691,14 +692,14 @@ export default defineConfig({
             'error',
             { ignore: [-1, 0, 1, 2], ignoreArrayIndexes: true, ignoreDefaultValues: true },
           ],
-          complexity: ['error', { max: 16 }],
+          complexity: ['error', { max: 11 }],
           'max-params': ['error', { max: 4 }],
-          'max-statements': ['error', { max: 18 }],
+          'max-statements': ['error', { max: 15 }],
           'max-lines-per-function': [
             'error',
-            { max: 84, skipBlankLines: true, skipComments: true },
+            { max: 50, skipBlankLines: true, skipComments: true },
           ],
-          'max-lines': ['error', { max: 468, skipBlankLines: true, skipComments: true }],
+          'max-lines': ['error', { max: 456, skipBlankLines: true, skipComments: true }],
         },
       },
       {
@@ -720,8 +721,23 @@ export default defineConfig({
               patterns: [
                 {
                   regex: String.raw`^(\.\./)+(cli|config|core|generator|merge)(/.*)?$`,
-                  message: 'helper may only import utils',
+                  message: 'helper may only import constants, utils',
                 },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // What two layers would otherwise each spell out: a leaf, so that `config` can read it.
+        files: ['src/constants/**'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
+              patterns: [
+                { regex: String.raw`^\.`, message: 'leaf module: constants imports nothing' },
               ],
             },
           ],
@@ -736,8 +752,8 @@ export default defineConfig({
               paths: [PARSER_IMPORT],
               patterns: [
                 {
-                  regex: String.raw`^\.\./`,
-                  message: 'leaf module: no project-internal imports allowed',
+                  regex: String.raw`^(\.\./)+(cli|core|generator|helper|merge|utils)(/.*)?$`,
+                  message: 'config may only import constants',
                 },
               ],
             },
@@ -755,7 +771,7 @@ export default defineConfig({
               patterns: [
                 {
                   regex: String.raw`^(\.\./)+(cli|config|core|generator)(/.*)?$`,
-                  message: 'merge may only import helper, utils',
+                  message: 'merge may only import constants, helper, utils',
                 },
               ],
             },
@@ -773,7 +789,7 @@ export default defineConfig({
               patterns: [
                 {
                   regex: String.raw`^(\.\./)+(cli|config|core|merge)(/.*)?$`,
-                  message: 'generator may only import its own modules, helper, utils',
+                  message: 'generator may only import its own modules, constants, helper, utils',
                 },
               ],
             },
@@ -804,7 +820,7 @@ export default defineConfig({
               patterns: [
                 {
                   regex: String.raw`^(\.{1,2}/)+(generator|helper|merge|utils)(/.*)?$`,
-                  message: 'cli may only import config, core',
+                  message: 'cli may only import config, constants, core',
                 },
               ],
             },
@@ -841,6 +857,9 @@ export default defineConfig({
           'max-statements': 'off',
           'max-lines-per-function': 'off',
           'max-lines': 'off',
+          // A suite imports the module it drives, the runtime it drives it on and the
+          // filesystem it checks: the ratchet counts what `src` depends on.
+          'import/max-dependencies': 'off',
           // A test arranges and asserts imperatively when that is the clearest way to spell
           // a fixture out; the structural rules describe `src`, not the suite.
           'custom/effect-gen-return': 'off',

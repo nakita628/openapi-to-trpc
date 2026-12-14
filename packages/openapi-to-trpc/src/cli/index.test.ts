@@ -275,7 +275,7 @@ describe('openapi-to-trpc mode resolution', () => {
 
     expect(
       importDeclarations(parseSource(source)).map((declaration) => declaration.source.value),
-    ).toStrictEqual(['node:url', 'effect', 'effect', 'effect/cli'])
+    ).toStrictEqual(['node:url', 'effect', 'effect', 'effect/cli', '../constants/index.js'])
     expect(
       Array.from(
         source.matchAll(/import\('(?<specifier>[^']+)'\)/gu),

@@ -22,25 +22,11 @@ import type {
   SchemaDeclaration,
 } from 'oas-truth'
 
+import type { COMPONENT_NAMES } from '../constants/index.js'
 import { LIBRARIES } from './library.js'
 import type { Library } from './library.js'
 
-/** The Components Object sections, in hono-takibi's order: a bundled file declares them so. */
-export const KINDS = [
-  'schemas',
-  'responses',
-  'parameters',
-  'examples',
-  'requestBodies',
-  'headers',
-  'securitySchemes',
-  'links',
-  'callbacks',
-  'pathItems',
-  'mediaTypes',
-] as const
-
-export type Kind = (typeof KINDS)[number]
+export type Kind = (typeof COMPONENT_NAMES)[number]
 
 export type Declaration = {
   readonly name: string
