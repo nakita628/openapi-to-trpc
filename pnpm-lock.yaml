@@ -277,8 +277,8 @@ importers:
         specifier: ^4.2.1
         version: 4.2.1
       oas-truth:
-        specifier: ^0.16.0
-        version: 0.16.0(@apidevtools/swagger-parser@13.1.0(openapi-types@12.1.3))(@types/json-schema@7.0.15)(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/openapi3@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))))(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
+        specifier: ^0.18.0
+        version: 0.18.0(@apidevtools/swagger-parser@13.1.0(openapi-types@12.1.3))(@types/json-schema@7.0.15)(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/openapi3@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))))(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
       oxfmt:
         specifier: ^0.82.0
         version: 0.82.0(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
@@ -2748,8 +2748,8 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
-  oas-truth@0.16.0:
-    resolution: {integrity: sha512-c4Eggj2bOIbVd7K8mr1fKQcZG/uEjxC71UGMDUfJGPWVPfQqzD3WrDbjpCNjGHidyTsZ1PqU5u+pU+MMnT5R3g==}
+  oas-truth@0.18.0:
+    resolution: {integrity: sha512-de+6Xo9rruOs6jtRTzQOcpJmK2p1ehIF9fa98jeFQPOaCGrZMxVaAr8iQc6MqbR0/jinlxKz3DYz1MD4UHtAsw==}
     peerDependencies:
       '@apidevtools/swagger-parser': '>=12.0.0 <14.0.0'
       '@typespec/compiler': '>=1.11.0 <2.0.0'
@@ -2904,8 +2904,8 @@ packages:
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
 
-  schema-truth@0.16.0:
-    resolution: {integrity: sha512-XoVLtwXK8V7tPqJue0krGuZpFoC1SQwEtiqpZRjh4ZALNbedCAyXe7Zk4K97QHoTjpIeLH3kraAWD6FF3RRpBA==}
+  schema-truth@0.18.0:
+    resolution: {integrity: sha512-n8hI24oNCu2usboGN/7XpI1x+hMEhm8woFDMbYhQf/8RdQn4bHpI0YdPRbHStW0rCe7L0bBQks9r+a02z8BC5g==}
     hasBin: true
 
   secretlint@14.1.0:
@@ -5386,12 +5386,12 @@ snapshots:
   napi-windows-process-start-time@0.1.0:
     optional: true
 
-  oas-truth@0.16.0(@apidevtools/swagger-parser@13.1.0(openapi-types@12.1.3))(@types/json-schema@7.0.15)(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/openapi3@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))))(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1)):
+  oas-truth@0.18.0(@apidevtools/swagger-parser@13.1.0(openapi-types@12.1.3))(@types/json-schema@7.0.15)(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/openapi3@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))))(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1)):
     dependencies:
       '@apidevtools/swagger-parser': 13.1.0(openapi-types@12.1.3)
       '@typespec/compiler': 1.19.0(@types/node@26.6.12)
       '@typespec/openapi3': 1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))))
-      schema-truth: 0.16.0(@types/json-schema@7.0.15)(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
+      schema-truth: 0.18.0(@types/json-schema@7.0.15)(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@astrojs/compiler-rs'
       - '@types/json-schema'
@@ -5596,7 +5596,7 @@ snapshots:
     dependencies:
       queue-microtask: 1.2.3
 
-  schema-truth@0.16.0(@types/json-schema@7.0.15)(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1)):
+  schema-truth@0.18.0(@types/json-schema@7.0.15)(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1)):
     dependencies:
       '@apidevtools/json-schema-ref-parser': 16.1.1(@types/json-schema@7.0.15)
       '@effect/platform-node': 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.9.1))
