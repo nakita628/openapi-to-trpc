@@ -8,5 +8,7 @@ allowBuilds:
   msgpackr-extract: false
   # tsx (the todo example's runner) installs esbuild's native binary through this script.
   esbuild: true
-# oas-truth 0.13.1 and schema-truth 0.15.2 are older than pnpm's minimum release age,
-# so they need no minimumReleaseAgeExclude entry.
+# oas-truth 0.16.0 is newer than pnpm's one-day minimum release age; schema-truth 0.16.0, which
+# it depends on, is older and needs no entry. Remove this once oas-truth 0.16.0 is a day old.
+minimumReleaseAgeExclude:
+  - oas-truth@0.16.0
