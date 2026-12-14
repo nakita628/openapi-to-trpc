@@ -1,6 +1,7 @@
 // Repo-specific convention plugin (an oxlint JS plugin using the alpha ESLint-compatible API).
 // It reads the meaning of an initializer from the AST, which a glob cannot express. The rules
-// are nakita628/hono-takibi's plugin, as is, less the ones that describe its own layers:
+// are nakita628/hono-takibi's plugin, less the ones that describe its own layers, and two of this
+// repository's own (`require-test-file`, `documented-export`):
 //   custom/effect-gen-return   every `Effect.gen` is written as
 //                              `function name(...) { return Effect.gen(function* () { ... }) }`
 //                              (a trailing `.pipe(...)` is allowed for scoping / recovery)
@@ -39,6 +40,18 @@
 //                              `CONTRIBUTING.md`) names one that exists, beside the file or in a
 //                              directory above it up to the repository root. A reason that
 //                              points at a document nobody can open is no reason
+//   custom/no-effect-context   `Context` of effect is never imported: this package declares no
+//                              service of its own. A function is given what it needs as an
+//                              argument, and reads the platform's services (`FileSystem`)
+//   custom/standalone-function a function of `src/utils` stands alone: the module imports
+//                              nothing, declares nothing but exported functions, and none of
+//                              them calls another. What needs a constant, a type of a
+//                              dependency or another function is a `helper`
+//   custom/require-test-file   a module of `src/utils` or `src/helper` has its test beside it
+//                              (`index.ts` and `index.test.ts`): what stands alone is tested
+//                              alone, not only through the generator that happens to call it
+//   custom/documented-export   an exported function of `src` has a JSDoc block that says what
+//                              it answers: the name of a function is not its contract
 //
 // Tests are exempt from the structural rules: a test arranges and asserts imperatively when that
 // is the clearest way to spell the fixture out. `no-partial-assertion` is the one rule that
@@ -50,7 +63,7 @@ import path from 'node:path'
 import MANIFEST from '../package.json' with { type: 'json' }
 
 const TEST_FILE = /\.test\.tsx?$/u
-const SHIPPED_FILE = /(^|\/)src\//u
+const SHIPPED_FILE = /(?:^|\/)src\//u
 // camelCase, PascalCase or UPPER_SNAKE_CASE. A leading `_` marks a binding that is taken out
 // of a rest pattern and not read, and a leading `$` is how OpenAPI spells `$ref`.
 const IDENTIFIER_CASE =
@@ -61,7 +74,7 @@ const DECLARED = new Set([
   ...Object.keys(MANIFEST.optionalDependencies ?? {}),
 ])
 const BUILTINS = new Set(builtinModules)
-const PREDICATE_PREFIX = /^(is|has|can)[A-Z]/u
+const PREDICATE_PREFIX = /^(?:is|has|can)[A-Z]/u
 const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/u
 const EFFECT_RUNNERS = new Set([
   'runPromise',
@@ -109,7 +122,7 @@ const PARTIAL_QUESTIONS = new Set([
 // A Markdown file named in prose: `README.md`, `../../README.md`, `apps/todo/README.md`.
 // URLs are taken out first: the page a link names is not a file of this repository.
 const URL_IN_TEXT = /\bhttps?:\/\/\S+/gu
-const MARKDOWN_REFERENCE = /(?<![\w./-])((?:\.{1,2}\/)?[\w-]+(?:\/[\w.-]+)*\.md)(?![\w-])/gu
+const MARKDOWN_REFERENCE = /(?<![\w./-])(?:\.{1,2}\/)?[\w-]+(?:\/[\w.-]+)*\.md(?![\w-])/gu
 
 function filenameOf(context) {
   return context.filename ?? context.getFilename?.() ?? ''
@@ -227,7 +240,7 @@ function enclosingFunction(node) {
 
 // `Effect.gen(...)` may be followed by `.pipe(...)` calls; return the outermost call of that chain.
 function outermostPipe(node) {
-  const parent = node.parent
+  const { parent } = node
   if (
     parent?.type === 'MemberExpression' &&
     parent.object === node &&
@@ -259,7 +272,7 @@ function returnsBoolean(node) {
   if (node.type === 'ArrowFunctionExpression' && node.body.type !== 'BlockStatement') {
     return isBooleanExpression(node.body)
   }
-  const body = node.body
+  const { body } = node
   if (body?.type !== 'BlockStatement') return false
   const returns = body.body.filter((statement) => statement.type === 'ReturnStatement')
   return returns.length > 0 && returns.every((statement) => isBooleanExpression(statement.argument))
@@ -295,7 +308,7 @@ export default {
         return {
           CallExpression(node) {
             if (effectMember(node.callee) !== 'gen') return
-            const body = node.arguments[0]
+            const [body] = node.arguments
             if (body?.type !== 'FunctionExpression' || !body.generator || body.id) {
               context.report({
                 node,
@@ -338,6 +351,146 @@ export default {
         }
       },
     },
+    // Purpose: this package declares no `Context` service. A function is given what it needs
+    //          as an argument, and reads the services of the platform it runs on.
+    // NG:      import { Context, Effect } from 'effect'
+    // NG:      import * as Context from 'effect/Context'
+    // OK:      function emit(file: GeneratedFile, options: FormatConfig | undefined) { ... }
+    // OK:      const fs = yield* FileSystem.FileSystem
+    'no-effect-context': {
+      meta: { docs: { description: '`Context` of effect is not imported' } },
+      create(context) {
+        return {
+          ImportDeclaration(node) {
+            const source = node.source.value
+            const named =
+              source === 'effect' &&
+              node.specifiers.some(
+                (specifier) =>
+                  specifier.type === 'ImportSpecifier' && specifier.imported.name === 'Context',
+              )
+            if (named || source === 'effect/Context') {
+              context.report({
+                node,
+                message:
+                  'This package declares no `Context` service. Take the value as a parameter, or read a service of the platform (`FileSystem`).',
+              })
+            }
+          },
+        }
+      },
+    },
+    // Purpose: a function of `utils` stands alone, so it can be read and tested by itself: the
+    //          module imports nothing, declares nothing but exported functions, and none of
+    //          them calls another. A function that needs a constant or another function is a
+    //          `helper`.
+    // NG:      import { parseSync } from 'oxc-parser'
+    // NG:      const CACHE = new Map<string, string>()
+    // NG:      export function makeRouterName(path: string) { return words(path).map(capitalize).join('') }
+    // OK:      export function capitalize(text: string) { return `${text.charAt(0).toUpperCase()}${text.slice(1)}` }
+    'standalone-function': {
+      meta: { docs: { description: 'a function of `utils` depends on nothing of the project' } },
+      create(context) {
+        const names = new Set()
+        return {
+          Program(node) {
+            for (const statement of node.body) {
+              if (statement.type === 'ImportDeclaration') {
+                context.report({
+                  node: statement,
+                  message:
+                    '`utils` imports nothing: a function that needs a constant or another module belongs in `helper`.',
+                })
+              } else if (
+                statement.type === 'ExportNamedDeclaration' &&
+                statement.declaration?.type === 'FunctionDeclaration'
+              ) {
+                names.add(statement.declaration.id.name)
+              } else {
+                context.report({
+                  node: statement,
+                  message:
+                    '`utils` declares only exported functions: a function that needs a module-level constant or a private function belongs in `helper`.',
+                })
+              }
+            }
+          },
+          Identifier(node) {
+            if (!names.has(node.name)) return
+            const { parent } = node
+            if (parent.type === 'FunctionDeclaration' && parent.id === node) return
+            if (
+              parent.type === 'MemberExpression' &&
+              parent.property === node &&
+              !parent.computed
+            ) {
+              return
+            }
+            if (parent.type === 'Property' && parent.key === node && !parent.shorthand) return
+            const owner = context.sourceCode
+              .getAncestors(node)
+              .find(
+                (ancestor) =>
+                  ancestor.type === 'FunctionDeclaration' &&
+                  ancestor.parent.type !== 'BlockStatement',
+              )
+            // A function may call itself: that is still one function.
+            if (owner?.id.name === node.name) return
+            context.report({
+              node,
+              message: `\`${node.name}\` is another function of \`utils\`: a function that calls one belongs in \`helper\`.`,
+            })
+          },
+        }
+      },
+    },
+    // Purpose: what stands alone is tested alone. A module of `utils` or `helper` is reached
+    //          by every generator, so a test through one of them covers the path that one takes.
+    // NG:      src/helper/syntax.ts               <- no src/helper/syntax.test.ts
+    // OK:      src/utils/index.ts, src/utils/index.test.ts
+    'require-test-file': {
+      meta: { docs: { description: 'a module has its test file beside it' } },
+      create(context) {
+        const filename = filenameOf(context)
+        if (isTestPath(filename) || !filename.endsWith('.ts')) return {}
+        return {
+          Program(node) {
+            const test = filename.replace(/\.ts$/u, '.test.ts')
+            // oxlint-disable-next-line node/no-sync -- a rule visitor is synchronous; oxlint cannot await it
+            if (existsSync(test)) return
+            context.report({
+              node,
+              message: `\`${path.basename(filename)}\` has no test: write \`${path.basename(test)}\` beside it.`,
+            })
+          },
+        }
+      },
+    },
+    // Purpose: an exported function says what it answers. Its name is what a caller types, the
+    //          block above it is what a caller relies on.
+    // NG:      export function makeRouter(router: string, procedures: readonly string[]) { ... }
+    // OK:      /** The router file of `router`: `t` and the router of its procedures. */
+    //          export function makeRouter(router: string, procedures: readonly string[]) { ... }
+    'documented-export': {
+      meta: { docs: { description: 'an exported function has a JSDoc block' } },
+      create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        return {
+          ExportNamedDeclaration(node) {
+            const { declaration } = node
+            if (declaration?.type !== 'FunctionDeclaration') return
+            const documented = context.sourceCode
+              .getCommentsBefore(node)
+              .some((comment) => comment.type === 'Block' && comment.value.startsWith('*'))
+            if (documented) return
+            context.report({
+              node: declaration.id ?? node,
+              message: `\`${declaration.id?.name}\` is exported without a JSDoc block: say what it returns, and what a caller must know to call it.`,
+            })
+          },
+        }
+      },
+    },
     'no-effect-flatmap': {
       meta: {
         docs: {
@@ -364,17 +517,21 @@ export default {
         if (isTestPath(filenameOf(context))) return {}
         return {
           Program(node) {
-            for (const statement of node.body) {
-              const declaration = declarationOf(statement)
-              if (declaration?.type !== 'VariableDeclaration') continue
-              for (const declarator of declaration.declarations) {
-                if (declarator.id.type !== 'Identifier' || declarator.id.typeAnnotation) continue
-                if (!isAnonymousFunctionInit(declarator.init)) continue
-                context.report({
-                  node: declarator.id,
-                  message: `Declare \`${declarator.id.name}\` as \`function ${declarator.id.name}(...) { ... }\`. A named declaration reads as what it is, hoists, and shows up by name in stack traces; an anonymous function bound to a const is only warranted when the const carries a contextual type annotation.`,
-                })
-              }
+            const declarators = node.body
+              .map((statement) => declarationOf(statement))
+              .filter((declaration) => declaration?.type === 'VariableDeclaration')
+              .flatMap((declaration) => declaration.declarations)
+              .filter(
+                (declarator) =>
+                  declarator.id.type === 'Identifier' &&
+                  !declarator.id.typeAnnotation &&
+                  isAnonymousFunctionInit(declarator.init),
+              )
+            for (const declarator of declarators) {
+              context.report({
+                node: declarator.id,
+                message: `Declare \`${declarator.id.name}\` as \`function ${declarator.id.name}(...) { ... }\`. A named declaration reads as what it is, hoists, and shows up by name in stack traces; an anonymous function bound to a const is only warranted when the const carries a contextual type annotation.`,
+              })
             }
           },
         }
@@ -440,8 +597,7 @@ export default {
       create(context) {
         if (isTestPath(filenameOf(context))) return {}
         function check(identifiers) {
-          for (const identifier of identifiers) {
-            if (IDENTIFIER_CASE.test(identifier.name)) continue
+          for (const identifier of identifiers.filter(({ name }) => !IDENTIFIER_CASE.test(name))) {
             context.report({
               node: identifier,
               message: `Name \`${identifier.name}\` in camelCase (PascalCase for a schema or a class, UPPER_SNAKE_CASE for a module constant). An underscore inside a name is the casing of another language, and one at either end promises a privacy JavaScript does not keep.`,
@@ -552,13 +708,12 @@ export default {
             const directories = searchDirectoriesOf(filename)
             for (const comment of context.sourceCode.getAllComments()) {
               const text = comment.value.replaceAll(URL_IN_TEXT, '')
-              for (const [, reference] of text.matchAll(MARKDOWN_REFERENCE)) {
-                if (
+              const missing = text.match(MARKDOWN_REFERENCE)?.filter(
+                (reference) =>
                   // oxlint-disable-next-line node/no-sync -- a rule visitor is synchronous; oxlint cannot await it
-                  directories.some((directory) => existsSync(path.join(directory, reference)))
-                ) {
-                  continue
-                }
+                  !directories.some((directory) => existsSync(path.join(directory, reference))),
+              )
+              for (const reference of missing ?? []) {
                 context.report({
                   loc: comment.loc,
                   message: `\`${reference}\` does not exist beside this file or in any directory above it. Write the reason out here, or name the document that holds it.`,

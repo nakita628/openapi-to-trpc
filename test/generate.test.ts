@@ -7,12 +7,12 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { OUT } from './setup.js'
 
-afterEach(() => {
-  vi.unstubAllEnvs()
-  vi.unstubAllGlobals()
-})
-
 describe('generated routers', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
   it.each(['zod', 'valibot', 'arktype', 'effect'])(
     'validate at runtime with %s',
     async (schema) => {
@@ -99,7 +99,7 @@ describe('generated routers', () => {
     )
     const { client } = await import(`./__generated__/${schema}/client.ts`)
     // The output validator decodes `views` into a bigint, which JSON alone cannot carry.
-    expect(await client.posts.getPostsPostId.query({ postId: 1 })).toStrictEqual({
+    await expect(client.posts.getPostsPostId.query({ postId: 1 })).resolves.toStrictEqual({
       id: 1,
       title: 'a',
       author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
@@ -114,7 +114,9 @@ describe('generated routers', () => {
 
   it('does not annotate effect recursive schemas as Codec<any>', () => {
     const code = fs.readFileSync(path.join(OUT, 'recursive/effect/components.ts'), 'utf8')
-    expect(code).not.toContain('Schema.Codec<any>')
+    expect(
+      Array.from(code.matchAll(/Schema\.Codec<(?<type>[^>]+)>/gu), (match) => match.groups?.type),
+    ).toStrictEqual(['CommentType, unknown', 'CategoryType, unknown', 'CategoryRefType, unknown'])
   })
 
   it('type-check with tsc', () => {

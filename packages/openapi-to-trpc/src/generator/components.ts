@@ -119,7 +119,7 @@ export function makeDeclarations(
 }
 
 /** Relative specifier from a split schema file to the file that declares `id`. */
-export function schemaImportPath(context: Context, id: string) {
+export function schemaImportPath(context: Context, id: string): string {
   const fileName =
     context.schemas.find((declaration) => declaration.varName === id)?.fileName ??
     declarationFileName(id.replace(/Schema$/u, ''))
@@ -135,9 +135,9 @@ export function makeModule(
   context: Context,
   from: (id: string) => string,
   header: readonly string[] = [],
-) {
+): string {
   const declared = new Set(
-    Array.from(body.matchAll(/export (?:const|type) ([\w$]+)/gu), (m) => m[1]),
+    Array.from(body.matchAll(/export (?:const|type) (?<name>[\w$]+)/gu), (m) => m.groups?.name),
   )
   const refs = [...new Set(body.match(/(?<![\w$.])[A-Za-z_$][\w$]*/gu))]
     .filter((id) => context.schemaIds.has(id) && !declared.has(id))

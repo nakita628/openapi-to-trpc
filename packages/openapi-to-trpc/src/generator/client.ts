@@ -39,14 +39,14 @@ function makeBaseUrl(baseUrl: BaseUrl) {
  * object that is there twice, or inside itself, one object. `credentials` is passed on by the link's `fetch`, the way
  * the tRPC guide sends cookies, and nothing is written without it.
  */
-export function makeClient(router: string, baseUrl: BaseUrl, credentials?: Credentials) {
+export function makeClient(router: string, baseUrl: BaseUrl, credentials?: Credentials): string {
   const { imports, declarations, url } = makeBaseUrl(baseUrl)
+  // tRPC's `init` may carry `signal: undefined`, which the DOM `RequestInit` refuses under
+  // `exactOptionalPropertyTypes`, so the signal is passed on only when there is one.
   const fetch =
     credentials === undefined
       ? ''
-      : // tRPC's `init` may carry `signal: undefined`, which the DOM `RequestInit` refuses under
-        // `exactOptionalPropertyTypes`, so the signal is passed on only when there is one.
-        `,fetch:(input,{signal,...init}={})=>fetch(input,{...init,...(signal&&{signal}),credentials:${JSON.stringify(credentials)}})`
+      : `,fetch:(input,{signal,...init}={})=>fetch(input,{...init,...(signal&&{signal}),credentials:${JSON.stringify(credentials)}})`
   return [
     "import {createTRPCClient,httpBatchLink} from '@trpc/client'",
     "import {deserialize,serialize} from 'superjson'",

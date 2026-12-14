@@ -150,15 +150,24 @@ the `lint` block of `packages/openapi-to-trpc/vite.config.ts`, each carrying a m
 what the directory may import:
 
 ```text
-layer 0  utils                    (leaf: nothing internal)
+layer 0  utils                    (standalone functions: imports nothing at all)
 layer 1  helper -> utils          (the one place that calls oxc-parser)
 layer 2  config                   (leaf: nothing internal)
-layer 2  merge -> helper, utils
+layer 2  merge -> helper, utils   (pure: no node:fs)
 layer 2  generator -> helper, utils   (pure: its own modules besides, no node:fs)
 layer 3  core -> config, generator, merge, helper, utils
 layer 4  cli -> config, core      (both loaded lazily, through import())
 entry    src/index.ts -> cli
 ```
+
+`utils` and `helper` are told apart by one question: does the function stand alone? A function
+of `src/utils` imports nothing, shares no constant and calls no other function of the module
+(`custom/standalone-function`), so it is read and tested by itself. A function that needs a
+dependency, a constant or another function is a `helper`. Every module of both has its test
+beside it (`custom/require-test-file`).
+
+Only `src/helper/syntax.ts` calls the parser; every other layer imports the types of the tree
+with `import type` and the functions that read it from there.
 
 Wanting to reach an upper layer means the design is wrong — pass the value in as an argument, or
 move the shared code down a layer. A new edge is a change to the overrides first, and to the code
@@ -166,15 +175,15 @@ second. A new `src/` directory gets its own override.
 
 ### Responsibilities
 
-| Directory    | Owns                                                                                                                                                                                                                                                            | Never does                            |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `config/`    | the config schema, `defineConfig`, `parseConfig`, `readConfig`, `ConfigError`                                                                                                                                                                                   | import anything internal              |
-| `generator/` | code builders: `components.ts` (every component kind, imports), `router.ts` (procedures, routers, `appRouter`, router types), `library.ts` (what each validator library needs on top of oas-truth), `client.ts` (the typed tRPC client) — string in, string out | touch the filesystem or run an Effect |
-| `merge/`     | `mergeRouter`: a regenerated router merged into what the user already wrote                                                                                                                                                                                     | know about OpenAPI                    |
-| `utils/`     | string and list functions that depend on nothing (`capitalize`, `words`, `toKebabCase`, `looseName`, `uniqueNames`, `applyEdits`, `skipTrivia`)                                                                                                                 | import anything                       |
-| `helper/`    | `syntax.ts`: a TypeScript module parsed with oxc-parser, and what a caller reads off its tree (top-level variables, imports, object properties, method calls)                                                                                                   | know what a router is                 |
-| `core/`      | `makeFiles` (config + document → every file, pure) and `openapiToTrpc` (the Effect program: parse, build, merge, format, write)                                                                                                                                 | parse the command line                |
-| `cli/`       | the `openapi-to-trpc` command on `effect/cli`                                                                                                                                                                                                                   | generator logic                       |
+| Directory    | Owns                                                                                                                                                                                                                                                            | Never does                                          |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `config/`    | the config schema, `defineConfig`, `parseConfig`, `readConfig`, `ConfigError`                                                                                                                                                                                   | import anything internal                            |
+| `generator/` | code builders: `components.ts` (every component kind, imports), `router.ts` (procedures, routers, `appRouter`, router types), `library.ts` (what each validator library needs on top of oas-truth), `client.ts` (the typed tRPC client) — string in, string out | touch the filesystem or run an Effect               |
+| `merge/`     | `mergeRouter`: a regenerated router merged into what the user already wrote                                                                                                                                                                                     | know about OpenAPI                                  |
+| `utils/`     | standalone string and list functions (`capitalize`, `words`, `toKebabCase`, `looseName`, `uniqueNames`, `applyEdits`, `skipTrivia`)                                                                                                                             | import anything, share a constant, call one another |
+| `helper/`    | `syntax.ts`: a TypeScript module parsed with oxc-parser, and what a caller reads off its tree (top-level variables, imports, object properties, method calls)                                                                                                   | know what a router is                               |
+| `core/`      | `makeFiles` (config + document → every file, pure) and `openapiToTrpc` (the Effect program: parse, build, merge, format, write)                                                                                                                                 | parse the command line                              |
+| `cli/`       | the `openapi-to-trpc` command on `effect/cli`                                                                                                                                                                                                                   | generator logic                                     |
 
 ### What comes from oas-truth
 
@@ -198,12 +207,11 @@ operation left the document is removed. Everything else is the user's and kept �
 procedure a chain builds on (middleware), `.use()` / `.meta()`, comments, other router entries,
 other imports and code (a customized `initTRPC`, helpers).
 
-The file is parsed with oxc-parser (`src/helper/syntax.ts`, the one module that calls the
-parser) and the tree is read for positions and names only: every piece of text that is kept or
-moved is sliced from the source, so comments and formatting survive. A file that does not parse
-has an empty tree, in which the router and every import look missing, so `mergeRouter` returns
-it exactly as it is; the formatter then reports the syntax error and the run fails without
-writing the file.
+The file is parsed with oxc-parser and the tree is read for positions and names only: every
+piece of text that is kept or moved is sliced from the source, so comments and formatting
+survive. A file that does not parse has an empty tree, in which the router and every import look
+missing, so `mergeRouter` returns it exactly as it is; the formatter then reports the syntax
+error and the run fails without writing the file.
 
 - Never delete, empty or blindly overwrite a router file — not in a cleanup, not on a config
   change.
@@ -270,6 +278,14 @@ Effect-specific shapes are in the Effect rule.
 - `src` imports only a `dependency` of `package.json` (`custom/no-undeclared-dependency`), and a
   comment that names a Markdown file points at one that exists
   (`custom/no-dangling-doc-reference`).
+- A condition asks the positive question first (`no-negated-condition`), and a ternary is never
+  nested (`no-nested-ternary`). No `continue` (`no-continue`): filter what the loop walks.
+- A number that is not `-1`, `0`, `1` or `2` has a name (`no-magic-numbers`), and a regular expression group
+  that is read is named (`prefer-named-capture-group`): `$<lower>-$<upper>`, not `$1-$2`.
+- **An exported function declares its return type** (`typescript/explicit-module-boundary-types`)
+  and has a JSDoc block (`custom/documented-export`). What a module exports is a contract: a
+  change inside the function cannot change what its callers are given without the diff saying
+  so. An Effect is written out in full: `Effect.Effect<Config, ConfigError, FileSystem.FileSystem>`.
 - Initialize at the declaration (`init-declarations`). No reassigning or writing through a
   parameter (`no-param-reassign` with `props: true`), no `++` (`no-plusplus`; use `+= 1`).
 - No `await` inside a loop (`no-await-in-loop`): run independent work together
@@ -308,6 +324,8 @@ Effect-specific shapes are in the Effect rule.
   generator's, turned into a `GenerateError` by `core`.
 - A catch binding is named **`error`** (`unicorn/catch-error-name`).
 - No floating promises. A deliberate fire-and-forget is `void promise`.
+- **No `async` function and no `await` in `src`** (`oxc/no-async-await`): a promise is met once,
+  in `Effect.tryPromise`, and is an Effect from there on.
 
 ### Details
 
@@ -434,9 +452,15 @@ fixture out most clearly. Two more are specific to this repository:
 - **A test compares the whole value** with `toBe` / `toStrictEqual`. Snapshots, `toEqual`,
   `toMatch`, `toMatchObject`, `toHaveProperty`, `toBeDefined`, `toBeTruthy` and `toBeFalsy` are
   reported (`jest/no-restricted-matchers`), and so are the asymmetric matchers and
-  `expect(code.includes('x')).toBe(true)` (`custom/no-partial-assertion`). `toContain` is the
-  one partial matcher left, for a line of a generated file; `test/` also keeps `toMatchObject`,
-  for the `code` of a rejected call.
+  `expect(code.includes('x')).toBe(true)` (`custom/no-partial-assertion`). `toContain` is
+  reported too: a generated file is compared as a whole, with a template literal that spells
+  it out. To assert on one aspect of a long text, take that aspect out as a value and compare
+  all of it — every import specifier of a module, every match of a pattern
+  (`Array.from(code.matchAll(...), ...)`). `test/` keeps `toMatchObject`, for the `code` of a
+  rejected call.
+- Tests and hooks sit inside a `describe` (`vitest/require-top-level-describe`), hooks come first
+  and in the order they run, and a promise is asserted with `await expect(...).resolves` /
+  `.rejects` (`vitest/prefer-expect-resolves`).
 - Test files sit outside `tsconfig.json`, so type-aware lint sees a default lib without
   `toSorted`. `.sort()` on a fresh array is allowed there (`unicorn/no-array-sort` is off for
   tests only).
@@ -596,8 +620,11 @@ its generated files are committed as the generator writes them.
   while adding another.
 - A new `src/` directory gets its `no-restricted-imports` override (see the architecture rule).
 - The size limits are the tightest that hold today: `import/max-dependencies`, `max-depth`,
-  `max-nested-callbacks` and `max-classes-per-file`. Code that needs more is split, not given a
-  higher limit.
+  `max-nested-callbacks` and `max-classes-per-file`, and for `src` `complexity`, `max-params`,
+  `max-statements`, `max-lines-per-function` and `max-lines`. Code that needs more is split, not
+  given a higher limit; a limit is lowered when the code that set it is split.
+- Run `vp fmt` from the repository root (`pnpm fix` does). The style lives in the root
+  `vite.config.ts`, and `vp fmt` run inside a workspace formats with the defaults.
 
 ### knip
 
@@ -608,9 +635,11 @@ reason beside it.
 
 ### The oxlint plugin
 
-`packages/openapi-to-trpc/lint/custom.js` is hono-takibi's plugin, as is, less the rules that
-describe hono-takibi's own layers: the Effect program shape, function declarations, naming,
-declared dependencies, whole-value assertions and comments that name a document. It is an oxlint JS plugin: untyped
+`packages/openapi-to-trpc/lint/custom.js` is hono-takibi's plugin, less the rules that describe
+hono-takibi's own layers: the Effect program shape, function declarations, naming, declared
+dependencies, whole-value assertions, comments that name a document, the standalone functions
+of `utils` and the ban on `Context`. Two rules are this repository's own: `require-test-file`
+and `documented-export`. It is an oxlint JS plugin: untyped
 ESTree in, a default export out. A change to it is better made in hono-takibi first and copied
 here, so the two stay one standard. When a rule is added:
 

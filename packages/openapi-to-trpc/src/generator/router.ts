@@ -15,7 +15,10 @@ const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'tr
  * (`/groups/{id}/epics` and `/groups/{id}/-/epics`, `/users/{id}` and `/users/id`) keep it for
  * the first in document order and number the others (`getGroupsIdEpics2`).
  */
-export function makeProcedures(openapi: OpenAPI, context: Context) {
+export function makeProcedures(
+  openapi: OpenAPI,
+  context: Context,
+): ReadonlyMap<string, readonly string[]> {
   const validator = (schema: Schema) =>
     LIBRARIES[context.library].standard(context.adapter.toExpression(schema))
   const paths = openapi.paths ?? {}
@@ -86,7 +89,7 @@ function findRefusedKey(
     seen.add(ref)
     return findRefusedKey(openapi, openapi.components?.schemas?.[schemaRefToName(ref)], seen)
   }
-  const properties = schema.properties
+  const { properties } = schema
   const own = isRecord(properties)
     ? Object.keys(properties).find((key) => REFUSED.has(key))
     : undefined
@@ -98,7 +101,8 @@ function isPath(key: string): key is `/${string}` {
   return key.startsWith('/')
 }
 
-export function makeRouter(router: string, procedures: readonly string[]) {
+/** The body of a router file: `t`, and the router `router` of its procedures. */
+export function makeRouter(router: string, procedures: readonly string[]): string {
   return `const t=initTRPC.create()\n\nexport const ${router}Router=t.router({${procedures.join(',')}})`
 }
 
@@ -121,7 +125,7 @@ function localRouterName(router: string) {
  * Every router is under its name. The router of `/app` is exported as `appRouter` from its own
  * file, the name of the root router here, so it is imported as `appRouter_`.
  */
-export function makeAppRouter(routers: readonly RouterFile[]) {
+export function makeAppRouter(routers: readonly RouterFile[]): string {
   return [
     "import {initTRPC} from '@trpc/server'",
     "import superjson from 'superjson'",
@@ -147,7 +151,7 @@ export function makeAppRouter(routers: readonly RouterFile[]) {
 export function makeRouterFileNames(
   routers: readonly string[],
   fileNameCase: 'kebab-case' | 'camelCase',
-) {
+): ReadonlyMap<string, string> {
   return new Map(
     routers.map((router) => {
       const kebab = fileNameCase === 'kebab-case' ? toKebabCase(router) : ''
@@ -156,7 +160,11 @@ export function makeRouterFileNames(
   )
 }
 
-export function makeRouterTypes(appRouter: string) {
+/**
+ * The types module: what each procedure of the `appRouter` takes and answers, inferred from
+ * the router type imported from `appRouter`.
+ */
+export function makeRouterTypes(appRouter: string): string {
   return `import type {inferRouterInputs,inferRouterOutputs} from '@trpc/server'
 import type {appRouter} from '${appRouter}'
 

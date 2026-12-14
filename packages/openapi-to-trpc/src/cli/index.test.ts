@@ -7,6 +7,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Exit, Stdio } from 'effect'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
+import { importDeclarations, parseSource } from '../helper/syntax.js'
 import { cli } from './index.js'
 
 const ENTRY_URL = new URL('../index.ts', import.meta.url).href
@@ -47,12 +48,23 @@ function useTmpDir() {
   return tmpDir
 }
 
-afterEach(() => {
+/** The help as the README shows it for its CLI Reference: what `--help` and a rejected command line print. */
+function help() {
+  const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
+  const marker = '`openapi-to-trpc --help`:\n\n```text\n'
+  const body = readme.indexOf(marker) + marker.length
+  expect(body).toBeGreaterThan(marker.length)
+  return readme.slice(body, readme.indexOf('\n```', body))
+}
+
+function removeTmpDir() {
   if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true })
   tmpDir = ''
-})
+}
 
 describe('openapi-to-trpc <input>', () => {
+  afterEach(removeTmpDir)
+
   it('generates routers into --output and schemas next to them, with --schema', async () => {
     const dir = useTmpDir()
     const input = path.join(SPECS, 'openapi.yaml')
@@ -73,9 +85,59 @@ describe('openapi-to-trpc <input>', () => {
       'routers/posts.ts',
       'routers/user-profiles.ts',
     ])
-    expect(fs.readFileSync(path.join(dir, 'server/routers/posts.ts'), 'utf8')).toContain(
-      "import * as v from 'valibot'",
+    expect(fs.readFileSync(path.join(dir, 'server/routers/posts.ts'), 'utf8'))
+      .toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as v from 'valibot'
+import { CreatePostSchema, PostSchema } from '../components'
+
+const t = initTRPC.create()
+
+export const postsRouter = t.router({
+  getPosts: t.procedure
+    .input(
+      v.object({
+        limit: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))),
+      }),
     )
+    .output(v.array(PostSchema))
+    .query(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  postPosts: t.procedure
+    .input(CreatePostSchema)
+    .output(PostSchema)
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  getPostsPostId: t.procedure
+    .input(v.object({ postId: v.pipe(v.number(), v.integer(), v.minValue(1)) }))
+    .output(PostSchema)
+    .query(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  putPostsPostId: t.procedure
+    .input(
+      v.object({
+        postId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+        title: v.pipe(v.string(), v.minCodePoints(1), v.maxCodePoints(200)),
+      }),
+    )
+    .output(PostSchema)
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  deletePostsPostId: t.procedure
+    .input(v.object({ postId: v.pipe(v.number(), v.integer(), v.minValue(1)) }))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  putPostsPostIdTags: t.procedure
+    .input(v.object({ postId: v.pipe(v.number(), v.integer()), body: v.array(v.string()) }))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+})
+`)
   })
 
   it('surfaces a generator failure', async () => {
@@ -99,7 +161,9 @@ describe('openapi-to-trpc <input>', () => {
     const result = await runCli([input, '-o', path.join(dir, 'routes')])
 
     expect(result.ok).toBe(false)
-    expect(result.stderr).toContain('Missing $ref pointer "#/components/responses/Missing"')
+    expect(result.stderr).toBe(`
+ERROR
+  Missing $ref pointer "#/components/responses/Missing". Token "components" does not exist.`)
   })
 
   it('rejects an input whose extension is not .yaml/.json/.tsp', async () => {
@@ -109,11 +173,15 @@ describe('openapi-to-trpc <input>', () => {
     const result = await runCli([file])
 
     expect(result.ok).toBe(false)
-    expect(result.stderr).toContain('an OpenAPI (.yaml, .json) or TypeSpec (.tsp) document')
+    expect(result.stderr).toBe(
+      `\nERROR\n  Invalid value for argument <input>: "${file}". Expected: Schema validation failed: an OpenAPI (.yaml, .json) or TypeSpec (.tsp) document`,
+    )
   })
 })
 
 describe('openapi-to-trpc --config', () => {
+  afterEach(removeTmpDir)
+
   it('runs the config file it names', async () => {
     const dir = useTmpDir()
     const config = path.join(dir, 'trpc.config.ts')
@@ -174,7 +242,9 @@ export default defineConfig({
     const result = await runCli(['--config', config])
 
     expect(result.ok).toBe(false)
-    expect(result.stderr).toContain('Invalid config: input: must be .yaml | .yml | .json | .tsp')
+    expect(result.stderr).toBe(`
+ERROR
+  Invalid config: input: must be .yaml | .yml | .json | .tsp, or an http(s) URL`)
   })
 })
 
@@ -182,7 +252,7 @@ describe('openapi-to-trpc mode resolution', () => {
   it.each([
     [
       ['--config', 'vite.config.ts', path.join(SPECS, 'openapi.yaml')],
-      '--config cannot be combined with <input>, --output or --schema.',
+      '--config cannot be combined with <input>, --output or --schema. A config file already names its own input and outputs.',
     ],
     [['-o', 'routes'], '--output and --schema describe an <input> document.'],
     // The working directory (this package) has no config file.
@@ -191,8 +261,8 @@ describe('openapi-to-trpc mode resolution', () => {
     const result = await runCli(argv)
 
     expect(result.ok).toBe(false)
-    expect(result.stdout).toContain('USAGE')
-    expect(result.stderr).toContain(message)
+    expect(result.stdout).toBe(help())
+    expect(result.stderr).toBe(`\nERROR\n  ${message}`)
   })
 
   /**
@@ -201,25 +271,25 @@ describe('openapi-to-trpc mode resolution', () => {
    * OpenAPI parser and oxc-parser. Reading the source keeps this from being a flaky benchmark.
    */
   it('loads the generators lazily, so the built-in flags stay fast', () => {
-    const source = fs.readFileSync(new URL('./index.ts', import.meta.url), 'utf8')
+    const source = fs.readFileSync(new URL('index.ts', import.meta.url), 'utf8')
 
-    for (const heavy of ['../config/index.js', '../core/index.js']) {
-      expect(source).not.toContain(`from '${heavy}'`)
-      expect(source).toContain(`import('${heavy}')`)
-    }
+    expect(
+      importDeclarations(parseSource(source)).map((declaration) => declaration.source.value),
+    ).toStrictEqual(['node:url', 'effect', 'effect', 'effect/cli'])
+    expect(
+      Array.from(
+        source.matchAll(/import\('(?<specifier>[^']+)'\)/gu),
+        (match) => match.groups?.specifier,
+      ),
+    ).toStrictEqual(['../config/index.js', '../core/index.js'])
   })
 })
 
 describe('openapi-to-trpc --help / --version', () => {
   it('prints the help the README shows as its CLI Reference', async () => {
-    const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
-    const marker = '`openapi-to-trpc --help`:\n\n```text\n'
-    const body = readme.indexOf(marker) + marker.length
-    expect(body).toBeGreaterThan(marker.length)
-
     const result = await runCli(['--help'])
 
-    expect(result.stdout.trimEnd()).toBe(readme.slice(body, readme.indexOf('\n```', body)))
+    expect(result.stdout.trimEnd()).toBe(help())
   })
 
   it('prints the version from package.json', async () => {

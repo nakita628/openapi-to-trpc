@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 
 import { Console, Effect, FileSystem, Option, Runtime, Schema } from 'effect'
+import type { PlatformError } from 'effect'
 import { Argument, CliError, CliOutput, Command, Flag } from 'effect/cli'
 
 const COMMAND_NAME = 'openapi-to-trpc'
@@ -146,7 +147,13 @@ const command = Command.make(COMMAND_NAME, commandLine, generate).pipe(
  * one directory below the manifest. A manifest that is missing or malformed is a broken
  * install, so it fails — through the error channel, as a sentence.
  */
-export function cli(entryUrl: string) {
+export function cli(
+  entryUrl: string,
+): Effect.Effect<
+  void,
+  CliError.CliError | Error | PlatformError.PlatformError | Schema.SchemaError,
+  Command.Environment
+> {
   return Effect.gen(function* () {
     const manifestPath = fileURLToPath(new URL('../package.json', entryUrl))
     const fs = yield* FileSystem.FileSystem

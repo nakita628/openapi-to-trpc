@@ -69,7 +69,12 @@ describe('makeFiles input', () => {
       config({}),
     )
     const code = files.find((file) => file.path.endsWith('routes/items.ts'))?.code ?? ''
-    expect(code).toContain('postItems:t.procedure.input(z.object({q:z.string().exactOptional()}))')
+    expect(code).toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+
+const t=initTRPC.create()
+
+export const itemsRouter=t.router({postItems:t.procedure.input(z.object({q:z.string().exactOptional()})).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
   })
 })
 
@@ -87,7 +92,11 @@ describe('makeFiles paths', () => {
       'src/routes/pings.ts',
       'src/routes/index.ts',
     ])
-    expect(files[0]?.code).toContain('postPings:t.procedure.mutation(')
+    expect(files[0]?.code).toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+
+const t=initTRPC.create()
+
+export const pingsRouter=t.router({postPings:t.procedure.mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
   })
 
   it('writes no router for a document that declares only webhooks', () => {
@@ -123,8 +132,9 @@ describe('makeFiles procedures', () => {
     )
     const names = (file: string) =>
       Array.from(
-        files.find((f) => f.path.endsWith(file))?.code.matchAll(/(\w+):t\.procedure/gu) ?? [],
-        (match) => match[1],
+        files.find((f) => f.path.endsWith(file))?.code.matchAll(/(?<name>\w+):t\.procedure/gu) ??
+          [],
+        (match) => match.groups?.name,
       )
     expect(names('routes/groups.ts')).toStrictEqual([
       'getGroupsIdEpics',
@@ -148,7 +158,11 @@ describe('makeFiles app router', () => {
       config({}),
     )
     const code = (file: string) => files.find((f) => f.path.endsWith(file))?.code ?? ''
-    expect(code('routes/app.ts')).toContain('export const appRouter=t.router({')
+    expect(code('routes/app.ts')).toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+
+const t=initTRPC.create()
+
+export const appRouter=t.router({getApp:t.procedure.query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
     expect(code('routes/index.ts').split('\n')).toStrictEqual([
       "import {initTRPC} from '@trpc/server'",
       "import superjson from 'superjson'",
@@ -194,8 +208,9 @@ describe('makeFiles components', () => {
   const code = (file: string) => files.find((f) => f.path.endsWith(file))?.code
 
   it('points a $ref at the schema that took a suffixed identifier', () => {
-    expect(code('responses.ts')).toContain('schema:User2Schema')
-    expect(code('responses.ts')).toContain("import {User2Schema} from './schemas'")
+    expect(code('responses.ts')).toBe(`import {User2Schema} from './schemas'
+
+export const NamedResponse={description:"the second schema",content:{"application/json":{schema:User2Schema}}}`)
   })
 
   it('leaves the schema types out when schemas.exportTypes is false', () => {
@@ -203,7 +218,11 @@ describe('makeFiles components', () => {
       openapi,
       config({ components: { schemas: { output: 'src/schemas.ts', exportTypes: false } } }),
     )
-    expect(schemas?.code).not.toContain('export type')
+    expect(schemas?.code).toBe(`import * as z from 'zod'
+
+export const UserSchema=z.object({id:z.string().exactOptional()})
+
+export const User2Schema=z.object({name:z.string().exactOptional()})`)
   })
 
   it('writes components.mediaTypes with their inferred types', () => {
@@ -398,64 +417,83 @@ async function clientCode(client: object) {
     ?.code.split('\n')
 }
 
+/** What every client declares between its imports and the client itself. */
+const CLIENT_BODY = [
+  '/** An input without the keys whose value is `undefined`, which JSON alone never sent. */',
+  'function withoutUndefined(value:unknown,copies=new WeakMap<object,unknown>()):unknown{',
+  "if(value===null||typeof value!=='object')return value",
+  'const known=copies.get(value)',
+  'if(known!==undefined)return known',
+  'if(Array.isArray(value)){const items:unknown[]=[];copies.set(value,items);for(const item of value)items.push(withoutUndefined(item,copies));return items}',
+  'if(Object.getPrototypeOf(value)!==Object.prototype)return value',
+  'const copy:Record<string,unknown>={}',
+  'copies.set(value,copy)',
+  'for(const [key,item] of Object.entries(value)){if(item!==undefined)copy[key]=withoutUndefined(item,copies)}',
+  'return copy',
+  '}',
+  '',
+  'const transformer={serialize:(value:unknown)=>serialize(withoutUndefined(value)),deserialize}',
+  '',
+]
+
 describe('makeFiles client', () => {
   it('creates the client on the router type at a same-origin path', async () => {
-    expect(await clientCode({})).toStrictEqual([
+    await expect(clientCode({})).resolves.toStrictEqual([
       "import {createTRPCClient,httpBatchLink} from '@trpc/client'",
       "import {deserialize,serialize} from 'superjson'",
       '',
       "import type {appRouter} from './routes'",
       '',
-      '/** An input without the keys whose value is `undefined`, which JSON alone never sent. */',
-      'function withoutUndefined(value:unknown,copies=new WeakMap<object,unknown>()):unknown{',
-      "if(value===null||typeof value!=='object')return value",
-      'const known=copies.get(value)',
-      'if(known!==undefined)return known',
-      'if(Array.isArray(value)){const items:unknown[]=[];copies.set(value,items);for(const item of value)items.push(withoutUndefined(item,copies));return items}',
-      'if(Object.getPrototypeOf(value)!==Object.prototype)return value',
-      'const copy:Record<string,unknown>={}',
-      'copies.set(value,copy)',
-      'for(const [key,item] of Object.entries(value)){if(item!==undefined)copy[key]=withoutUndefined(item,copies)}',
-      'return copy',
-      '}',
-      '',
-      'const transformer={serialize:(value:unknown)=>serialize(withoutUndefined(value)),deserialize}',
-      '',
+      ...CLIENT_BODY,
       'export const client=createTRPCClient<typeof appRouter>({links:[httpBatchLink({url:"/",transformer})]})',
     ])
   })
 
   it.each([
-    [{ baseUrl: '/trpc' }, '"/trpc"', []],
+    [{ baseUrl: '/trpc' }, '"/trpc"', ["import type {appRouter} from './routes'", '']],
     [
       { baseUrl: { env: 'VITE_API_URL' } },
       'baseUrl',
-      ['const baseUrl=import.meta.env.VITE_API_URL!'],
+      [
+        "import type {appRouter} from './routes'",
+        '',
+        'const baseUrl=import.meta.env.VITE_API_URL!',
+        '',
+      ],
     ],
     [
       { baseUrl: { env: 'API_URL', source: 'process.env' } },
       'baseUrl',
-      ['const baseUrl=process.env.API_URL!'],
+      ["import type {appRouter} from './routes'", '', 'const baseUrl=process.env.API_URL!', ''],
     ],
     [
       { baseUrl: { env: 'API_URL', import: '@/env' } },
       'env.API_URL',
-      ["import {env} from '@/env'"],
+      ["import {env} from '@/env'", "import type {appRouter} from './routes'", ''],
     ],
   ])('reads %j into the link url', async (client, url, lines) => {
-    const code = await clientCode(client)
-    expect(code?.at(-1)).toBe(
+    await expect(clientCode(client)).resolves.toStrictEqual([
+      "import {createTRPCClient,httpBatchLink} from '@trpc/client'",
+      "import {deserialize,serialize} from 'superjson'",
+      '',
+      ...lines,
+      ...CLIENT_BODY,
       `export const client=createTRPCClient<typeof appRouter>({links:[httpBatchLink({url:${url},transformer})]})`,
-    )
-    for (const line of lines) expect(code).toContain(line)
+    ])
   })
 
   it('imports the router type from client.import and passes credentials through fetch', async () => {
-    const code = await clientCode({ import: '@packages/server', credentials: 'include' })
-    expect(code).toContain("import type {appRouter} from '@packages/server'")
-    expect(code?.at(-1)).toBe(
+    await expect(
+      clientCode({ import: '@packages/server', credentials: 'include' }),
+    ).resolves.toStrictEqual([
+      "import {createTRPCClient,httpBatchLink} from '@trpc/client'",
+      "import {deserialize,serialize} from 'superjson'",
+      '',
+      "import type {appRouter} from '@packages/server'",
+      '',
+      ...CLIENT_BODY,
       'export const client=createTRPCClient<typeof appRouter>({links:[httpBatchLink({url:"/",transformer,fetch:(input,{signal,...init}={})=>fetch(input,{...init,...(signal&&{signal}),credentials:"include"})})]})',
-    )
+    ])
   })
 })
 
@@ -495,7 +533,7 @@ describe('fileNameCase', () => {
   /** Replaces the stub of the one procedure of a router file with a resolver. */
   const implement = (file: string) => {
     const implemented = read(file).replace(STUB, ".query(() => 'live')")
-    expect(implemented).toContain(".query(() => 'live')")
+    expect(implemented).not.toBe(read(file))
     fs.writeFileSync(path.join(routes(), file), implemented)
   }
 
@@ -551,7 +589,18 @@ export const appRouter = t.router({
   it("names a fresh router file after the router with 'camelCase'", async () => {
     await generate({ fileNameCase: 'camelCase' })
     expect(list()).toStrictEqual(['index.ts', 'realTimeEvents.ts', 'userProfiles.ts'])
-    expect(read('index.ts')).toContain("import { realTimeEventsRouter } from './realTimeEvents'")
+    expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { realTimeEventsRouter } from './realTimeEvents'
+import { userProfilesRouter } from './userProfiles'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({
+  realTimeEvents: realTimeEventsRouter,
+  userProfiles: userProfilesRouter,
+})
+`)
   })
 
   it('keeps an implemented resolver when regenerating', async () => {
@@ -559,21 +608,51 @@ export const appRouter = t.router({
     implement('real-time-events.ts')
     await generate()
     expect(list()).toStrictEqual(['index.ts', 'real-time-events.ts', 'user-profiles.ts'])
-    expect(read('real-time-events.ts')).toContain(".query(() => 'live')")
+    expect(read('real-time-events.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const realTimeEventsRouter = t.router({
+  getRealTimeEvents: t.procedure.output(z.string()).query(() => 'live'),
+})
+`)
   })
 
   it.each([
-    ['camelCase', 'kebab-case', 'realTimeEvents'],
-    ['kebab-case', 'camelCase', 'real-time-events'],
-  ])('keeps the files of a project generated in %s when switched to %s', async (from, to, file) => {
-    await generate({ fileNameCase: from })
-    const before = list()
-    implement(`${file}.ts`)
-    await generate({ fileNameCase: to })
-    expect(list()).toStrictEqual(before)
-    expect(read(`${file}.ts`)).toContain(".query(() => 'live')")
-    expect(read('index.ts')).toContain(`import { realTimeEventsRouter } from './${file}'`)
-  })
+    ['camelCase', 'kebab-case', 'realTimeEvents', 'userProfiles'],
+    ['kebab-case', 'camelCase', 'real-time-events', 'user-profiles'],
+  ])(
+    'keeps the files of a project generated in %s when switched to %s',
+    async (from, to, file, other) => {
+      await generate({ fileNameCase: from })
+      const before = list()
+      implement(`${file}.ts`)
+      await generate({ fileNameCase: to })
+      expect(list()).toStrictEqual(before)
+      expect(read(`${file}.ts`)).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const realTimeEventsRouter = t.router({
+  getRealTimeEvents: t.procedure.output(z.string()).query(() => 'live'),
+})
+`)
+      expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { realTimeEventsRouter } from './${file}'
+import { userProfilesRouter } from './${other}'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({
+  realTimeEvents: realTimeEventsRouter,
+  userProfiles: userProfilesRouter,
+})
+`)
+    },
+  )
 
   it.each(['kebab-case', 'camelCase'])(
     'keeps a file renamed by hand in the app router with %s',
@@ -588,11 +667,27 @@ export const appRouter = t.router({
       fs.renameSync(path.join(routes(), profiles), path.join(routes(), 'UserProfiles.ts'))
       await generate({ fileNameCase })
       expect(list()).toStrictEqual(['UserProfiles.ts', 'index.ts', 'real_time_events.ts'])
-      expect(read('real_time_events.ts')).toContain(".query(() => 'live')")
-      expect(read('index.ts')).toContain(
-        "import { realTimeEventsRouter } from './real_time_events'",
-      )
-      expect(read('index.ts')).toContain("import { userProfilesRouter } from './UserProfiles'")
+      expect(read('real_time_events.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const realTimeEventsRouter = t.router({
+  getRealTimeEvents: t.procedure.output(z.string()).query(() => 'live'),
+})
+`)
+      expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { realTimeEventsRouter } from './real_time_events'
+import { userProfilesRouter } from './UserProfiles'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({
+  realTimeEvents: realTimeEventsRouter,
+  userProfiles: userProfilesRouter,
+})
+`)
     },
   )
 
@@ -615,10 +710,33 @@ export const appRouter = t.router({
       'index.ts',
       'v1.0.ts',
     ])
-    expect(read('index.ts')).toContain("import { v10Router } from './v1.0'")
-    expect(read('index.ts')).toContain("import { wellKnownRouter } from './.well-known'")
-    expect(read('v1.0.ts')).toContain(".query(() => 'live')")
-    expect(read('.well-known.ts')).toContain(".query(() => 'live')")
+    expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { v10Router } from './v1.0'
+import { wellKnownRouter } from './.well-known'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({ v10: v10Router, wellKnown: wellKnownRouter })
+`)
+    expect(read('v1.0.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const v10Router = t.router({
+  getV10Items: t.procedure.output(z.string()).query(() => 'live'),
+})
+`)
+    expect(read('.well-known.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const wellKnownRouter = t.router({
+  getWellKnownKeys: t.procedure.output(z.string()).query(() => 'live'),
+})
+`)
   })
 
   it('takes no file for a router file by its name alone', async () => {
@@ -636,7 +754,18 @@ export const appRouter = t.router({
     ])
     expect(read('realTimeEvents.ts')).toBe(helper)
     expect(read('user_profiles.ts')).toBe(helper)
-    expect(read('index.ts')).toContain("import { realTimeEventsRouter } from './real-time-events'")
+    expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { realTimeEventsRouter } from './real-time-events'
+import { userProfilesRouter } from './user-profiles'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({
+  realTimeEvents: realTimeEventsRouter,
+  userProfiles: userProfilesRouter,
+})
+`)
   })
 
   it('takes a name in a comment, a test or a declaration file for no router', async () => {
@@ -675,9 +804,16 @@ export const appRouter = t.router({
       'users-4.ts',
       'users.ts',
     ])
-    expect(read('index.ts')).toContain('export const appRouter')
-    expect(read('index.ts')).toContain("import { indexRouter } from './index-3'")
-    expect(read('index.ts')).toContain("import { usersRouter } from './users-4'")
+    expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { indexRouter } from './index-3'
+import { UsersRouter } from './users'
+import { usersRouter } from './users-4'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({ index: indexRouter, Users: UsersRouter, users: usersRouter })
+`)
     expect(read('users-2.ts')).toBe('export const helper = 1\n')
   })
 
@@ -698,8 +834,27 @@ export const appRouter = t.router({
     fs.renameSync(path.join(routes(), 'real-time-events.ts'), path.join(routes(), 'events.ts'))
     await generate()
     expect(list()).toStrictEqual(['events.ts', 'index.ts', 'user-profiles.ts'])
-    expect(read('events.ts')).toContain(".query(() => 'live')")
-    expect(read('index.ts')).toContain("import { realTimeEventsRouter } from './events'")
+    expect(read('events.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const realTimeEventsRouter = t.router({
+  getRealTimeEvents: t.procedure.output(z.string()).query(() => 'live'),
+})
+`)
+    expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { realTimeEventsRouter } from './events'
+import { userProfilesRouter } from './user-profiles'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({
+  realTimeEvents: realTimeEventsRouter,
+  userProfiles: userProfilesRouter,
+})
+`)
   })
 
   it('fails on a router file that does not parse, and leaves it as it is', async () => {
@@ -707,14 +862,14 @@ export const appRouter = t.router({
     const broken = read('real-time-events.ts').replace(STUB, '.query(() => {')
     fs.writeFileSync(path.join(routes(), 'real-time-events.ts'), broken)
     const profiles = read('user-profiles.ts')
-    expect(await generate().catch((error: unknown) => error)).toBeInstanceOf(Error)
+    await expect(generate()).rejects.toBeInstanceOf(Error)
     expect(read('real-time-events.ts')).toBe(broken)
     expect(read('user-profiles.ts')).toBe(profiles)
   })
 
   it('fails when the router directory cannot be listed', async () => {
     fs.writeFileSync(routes(), '')
-    expect(await generate().catch((error: unknown) => error)).toBeInstanceOf(Error)
+    await expect(generate()).rejects.toBeInstanceOf(Error)
     expect(fs.readFileSync(routes(), 'utf8')).toBe('')
   })
 
@@ -728,8 +883,13 @@ export const appRouter = t.router({
       'real_time_events.ts',
       'user-profiles.ts',
     ])
-    expect(read('real_time_events.ts')).toContain('export type RouterInputs')
-    expect(read('real_time_events.ts')).not.toContain('realTimeEventsRouter')
+    expect(read('real_time_events.ts'))
+      .toBe(`import type { inferRouterInputs, inferRouterOutputs } from '@trpc/server'
+import type { appRouter } from '.'
+
+export type RouterInputs = inferRouterInputs<typeof appRouter>
+export type RouterOutputs = inferRouterOutputs<typeof appRouter>
+`)
   })
 
   it('leaves a router in its file when a new path takes the name of that file', async () => {
@@ -747,15 +907,41 @@ export const appRouter = t.router({
       'users-2.ts',
       'users.ts',
     ])
-    expect(read('users.ts')).toContain(".query(() => 'live')")
-    expect(read('users.ts')).not.toContain('usersRouter')
-    expect(read('user-api-keys.ts')).toContain(".query(() => 'live')")
-    expect(read('user-api-keys.ts')).not.toContain('userApiKeysRouter')
+    expect(read('users.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const UsersRouter = t.router({
+  getUsers: t.procedure.output(z.string()).query(() => 'live'),
+})
+`)
+    expect(read('user-api-keys.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const userAPIKeysRouter = t.router({
+  getUserAPIKeys: t.procedure.output(z.string()).query(() => 'live'),
+})
+`)
     const index = read('index.ts')
-    expect(index).toContain("import { UsersRouter } from './users'")
-    expect(index).toContain("import { usersRouter } from './users-2'")
-    expect(index).toContain("import { userAPIKeysRouter } from './user-api-keys'")
-    expect(index).toContain("import { userApiKeysRouter } from './user-api-keys-2'")
+    expect(index).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { usersRouter } from './users-2'
+import { userApiKeysRouter } from './user-api-keys-2'
+import { UsersRouter } from './users'
+import { userAPIKeysRouter } from './user-api-keys'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({
+  users: usersRouter,
+  userApiKeys: userApiKeysRouter,
+  Users: UsersRouter,
+  userAPIKeys: userAPIKeysRouter,
+})
+`)
   })
 
   it('leaves a router in its file when that file declares a router of a new path', async () => {
@@ -767,10 +953,26 @@ export const appRouter = t.router({
     spec(['/comments', '/posts'])
     await generate()
     expect(list()).toStrictEqual(['comments.ts', 'index.ts', 'posts.ts'])
-    expect(read('posts.ts')).toContain(".query(() => 'live')")
-    expect(read('posts.ts')).toContain("list: t.procedure.query(() => 'mine')")
-    expect(read('index.ts')).toContain("import { postsRouter } from './posts'")
-    expect(read('index.ts')).toContain("import { commentsRouter } from './comments'")
+    expect(read('posts.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const postsRouter = t.router({
+  getPosts: t.procedure.output(z.string()).query(() => 'live'),
+})
+
+const commentsRouter = t.router({ list: t.procedure.query(() => 'mine') })
+`)
+    expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { commentsRouter } from './comments'
+import { postsRouter } from './posts'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({ comments: commentsRouter, posts: postsRouter })
+`)
   })
 
   it('gives one file that declares no router to one router alone', async () => {
@@ -779,10 +981,38 @@ export const appRouter = t.router({
     fs.writeFileSync(path.join(routes(), 'users.ts'), 'export const helper = 1\n')
     await generate()
     expect(list()).toStrictEqual(['index.ts', 'users-2.ts', 'users.ts'])
-    expect(read('users.ts')).toContain('export const UsersRouter')
-    expect(read('users.ts')).not.toContain('usersRouter')
-    expect(read('users-2.ts')).toContain('export const usersRouter')
-    expect(read('index.ts')).toContain("import { usersRouter } from './users-2'")
+    expect(read('users.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+export const helper = 1
+
+const t = initTRPC.create()
+
+export const UsersRouter = t.router({
+  getUsers: t.procedure.output(z.string()).query(() => {
+    throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+  }),
+})
+`)
+    expect(read('users-2.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const usersRouter = t.router({
+  getUsers: t.procedure.output(z.string()).query(() => {
+    throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+  }),
+})
+`)
+    expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
+import superjson from 'superjson'
+import { UsersRouter } from './users'
+import { usersRouter } from './users-2'
+
+const t = initTRPC.create({ transformer: superjson })
+
+export const appRouter = t.router({ Users: UsersRouter, users: usersRouter })
+`)
   })
 
   it('gives no router the name of a file the generator rewrites', async () => {
@@ -814,17 +1044,52 @@ const t = initTRPC.create({ transformer: superjson })
 
 export const appRouter = t.router({ Index: IndexRouter, trpcClient: trpcClientRouter })
 `)
-    expect(read('trpc-client.ts')).toContain('createTRPCClient')
-    expect(read('trpc-client.ts')).not.toContain('trpcClientRouter')
+    expect(read('trpc-client.ts'))
+      .toBe(`import { createTRPCClient, httpBatchLink } from '@trpc/client'
+import { deserialize, serialize } from 'superjson'
+
+import type { appRouter } from '.'
+
+/** An input without the keys whose value is \`undefined\`, which JSON alone never sent. */
+function withoutUndefined(value: unknown, copies = new WeakMap<object, unknown>()): unknown {
+  if (value === null || typeof value !== 'object') return value
+  const known = copies.get(value)
+  if (known !== undefined) return known
+  if (Array.isArray(value)) {
+    const items: unknown[] = []
+    copies.set(value, items)
+    for (const item of value) items.push(withoutUndefined(item, copies))
+    return items
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) return value
+  const copy: Record<string, unknown> = {}
+  copies.set(value, copy)
+  for (const [key, item] of Object.entries(value)) {
+    if (item !== undefined) copy[key] = withoutUndefined(item, copies)
+  }
+  return copy
+}
+
+const transformer = {
+  serialize: (value: unknown) => serialize(withoutUndefined(value)),
+  deserialize,
+}
+
+export const client = createTRPCClient<typeof appRouter>({
+  links: [httpBatchLink({ url: '/', transformer })],
+})
+`)
   })
 
   it.each([
-    ['kebab-case', ['2fa.ts', 'index.ts', 'user-api-keys-2.ts', 'user-api-keys.ts']],
-    ['camelCase', ['_2fa.ts', 'index.ts', 'userAPIKeys.ts', 'userApiKeys-2.ts']],
-  ])('numbers the files of routers that %s would give one file', async (fileNameCase, files) => {
-    fs.writeFileSync(
-      path.join(dir, 'events.yaml'),
-      `openapi: 3.1.0
+    ['kebab-case', ['2fa.ts', 'index.ts', 'user-api-keys-2.ts', 'user-api-keys.ts'], 'userAPIKeys'],
+    ['camelCase', ['_2fa.ts', 'index.ts', 'userAPIKeys.ts', 'userApiKeys-2.ts'], 'userApiKeys'],
+  ])(
+    'numbers the files of routers that %s would give one file',
+    async (fileNameCase, files, router) => {
+      fs.writeFileSync(
+        path.join(dir, 'events.yaml'),
+        `openapi: 3.1.0
 info: { title: Keys, version: 1.0.0 }
 paths:
   /userAPIKeys:
@@ -840,14 +1105,22 @@ paths:
       responses:
         '200': { description: OK }
 `,
-    )
-    await generate({ fileNameCase })
-    await generate({ fileNameCase })
-    expect(list()).toStrictEqual(files)
-    expect(read(files[3] ?? '')).toContain(
-      fileNameCase === 'kebab-case' ? 'userAPIKeysRouter' : 'userApiKeysRouter',
-    )
-  })
+      )
+      await generate({ fileNameCase })
+      await generate({ fileNameCase })
+      expect(list()).toStrictEqual(files)
+      expect(read(files[3] ?? '')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+
+const t = initTRPC.create()
+
+export const ${router}Router = t.router({
+  get${router.charAt(0).toUpperCase()}${router.slice(1)}: t.procedure.query(() => {
+    throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+  }),
+})
+`)
+    },
+  )
 })
 
 describe('openapiToTrpc', () => {
@@ -915,9 +1188,48 @@ describe('openapiToTrpc', () => {
       ...value,
       components: { schemas: { ...value.components.schemas, package: '@packages/components' } },
     })
-    expect(fs.readFileSync(path.join(dir, 'server/src/routes/posts.ts'), 'utf8')).toContain(
-      "from '@packages/components'",
-    )
+    expect(fs.readFileSync(path.join(dir, 'server/src/routes/posts.ts'), 'utf8'))
+      .toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+import { CreatePostSchema, PostSchema } from '@packages/components'
+
+const t = initTRPC.create()
+
+export const postsRouter = t.router({
+  getPosts: t.procedure
+    .input(z.object({ limit: z.int().min(1).max(100).exactOptional() }))
+    .output(z.array(PostSchema))
+    .query(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  postPosts: t.procedure
+    .input(CreatePostSchema)
+    .output(PostSchema)
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  getPostsPostId: t.procedure
+    .input(z.object({ postId: z.int().min(1) }))
+    .output(PostSchema)
+    .query(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  putPostsPostId: t.procedure
+    .input(z.object({ postId: z.int().min(1), title: z.string().min(1).max(200) }))
+    .output(PostSchema)
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  deletePostsPostId: t.procedure.input(z.object({ postId: z.int().min(1) })).mutation(() => {
+    throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+  }),
+  putPostsPostIdTags: t.procedure
+    .input(z.object({ postId: z.int(), body: z.array(z.string()) }))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+})
+`)
     fs.rmSync(dir, { recursive: true })
   })
 

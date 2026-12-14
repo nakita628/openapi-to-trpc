@@ -441,8 +441,7 @@ const ConfigSchema = Schema.Struct({
         ['client.output', v.client?.output],
       ]
       const seen = new Map<string, string>()
-      for (const [field, output] of declared) {
-        if (output === undefined) continue
+      for (const [field, output] of declared.filter(isWritten)) {
         const key = posix.normalize(output).replace(/\/+$/u, '')
         const first = seen.get(key)
         if (first !== undefined) {
@@ -459,15 +458,20 @@ const ConfigSchema = Schema.Struct({
       'Everything `openapi-to-trpc` generates from one OpenAPI or TypeSpec document. Only `input` is required.',
   })
 
+/** An output of the config that is set: one left out writes nothing. */
+function isWritten(
+  declared: readonly [string, string | undefined],
+): declared is readonly [string, string] {
+  return declared[1] !== undefined
+}
+
 /**
  * The file a component target writes, or for a split one its directory: an unsplit directory
  * is its `index.ts`.
  */
 function componentFile(target: { readonly output: string; readonly split: boolean } | undefined) {
-  if (target === undefined) return undefined
-  return target.split || target.output.endsWith('.ts')
-    ? target.output
-    : posix.join(target.output, 'index.ts')
+  if (target === undefined || target.split || target.output.endsWith('.ts')) return target?.output
+  return posix.join(target.output, 'index.ts')
 }
 
 /** A validated config: every default filled in. */
@@ -495,10 +499,10 @@ const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1()
  * `<a.b.c>: <message>`: a config file is written by hand, so naming the field that is wrong
  * matters more than listing every consequence of it.
  */
-export function parseConfig(config: unknown) {
+export function parseConfig(config: unknown): Effect.Effect<Config, ConfigError> {
   return decodeConfig(config).pipe(
     Effect.mapError((error) => {
-      const issue = formatIssue(error.issue).issues[0]
+      const [issue] = formatIssue(error.issue).issues
       const path = (issue?.path ?? [])
         .map((segment) => String(typeof segment === 'object' ? segment.key : segment))
         .join('.')
@@ -509,7 +513,9 @@ export function parseConfig(config: unknown) {
 }
 
 /** Loads and validates a config file (default `./openapi-to-trpc.config.ts`) from the cwd. */
-export function readConfig(configPath = 'openapi-to-trpc.config.ts') {
+export function readConfig(
+  configPath = 'openapi-to-trpc.config.ts',
+): Effect.Effect<Config, ConfigError, FileSystem.FileSystem> {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const abs = resolve(process.cwd(), configPath)
@@ -544,6 +550,6 @@ export function readConfig(configPath = 'openapi-to-trpc.config.ts') {
  * Type-checks a config file's default export. The CLI validates the object when it loads the
  * file; this helper is identity at runtime so editors see `ConfigSchema.Encoded` while you type.
  */
-export function defineConfig(config: typeof ConfigSchema.Encoded) {
+export function defineConfig(config: typeof ConfigSchema.Encoded): typeof ConfigSchema.Encoded {
   return config
 }

@@ -1,6 +1,7 @@
 import path from 'node:path'
 
 import { Data, Effect, FileSystem } from 'effect'
+import type { PlatformError } from 'effect'
 import { parseOpenAPI } from 'oas-truth'
 import type { Components, OpenAPI } from 'oas-truth'
 import { format } from 'oxfmt'
@@ -62,7 +63,9 @@ function toGenerateError(error: unknown) {
  * Parses `config.input`, generates every file and writes them concurrently through the
  * `FileSystem` the caller provides. Router files are merged into what is already there.
  */
-export function openapiToTrpc(config: Config) {
+export function openapiToTrpc(
+  config: Config,
+): Effect.Effect<string, GenerateError | PlatformError.PlatformError, FileSystem.FileSystem> {
   return Effect.gen(function* () {
     const parsed = yield* Effect.tryPromise({
       try: () => parseOpenAPI(config.input),
@@ -298,7 +301,11 @@ export function makeFiles(
   )
 
   const routesDir = path.resolve(config.output)
-  const appRouter = { name: 'output', output: path.join(routesDir, 'index.ts'), package: undefined }
+  const appRouter = {
+    name: 'output',
+    output: path.join(routesDir, 'index.ts'),
+    package: undefined,
+  }
   const procedures = makeProcedures(openapi, context)
   const typeFile = config.type && path.resolve(config.type.output)
   const clientFile = config.client && path.resolve(config.client.output)
