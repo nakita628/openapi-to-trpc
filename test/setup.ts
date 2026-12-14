@@ -10,8 +10,8 @@ import { openapiToTrpc } from '../packages/openapi-to-trpc/src/core/index.js'
 export const OUT = path.join(import.meta.dirname, '__generated__')
 
 // One component layout and one client per library, so every output mode and every way of
-// reading the base URL is type-checked against a real validator. The zod client is called over
-// HTTP by the suite, which sets API_URL.
+// reading the base URL is type-checked against a real validator. Every client is called over
+// HTTP by the suite, which sets API_URL and VITE_API_URL.
 const LAYOUTS = {
   zod: {
     components: { output: 'components.ts' },

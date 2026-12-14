@@ -61,14 +61,25 @@ export type RouterFile = { readonly router: string; readonly file: string }
  * into a `bigint`, which `JSON.stringify` refuses, so the response could not be written without
  * one. tRPC serializes with the transformer of the router it serves, so this is the one place
  * that sets it, and the router files (the user's) are left as they are.
+ *
+ * superjson also carries a key whose value is `undefined`, which JSON dropped and which the
+ * validator of an optional key refuses (`exactOptional`, `'key?'`, `optionalKey`). An input is
+ * therefore read without those keys, whatever client sent it.
  */
 export function makeAppRouter(routers: readonly RouterFile[]) {
   return [
     "import {initTRPC} from '@trpc/server'",
-    "import superjson from 'superjson'",
+    "import {deserialize,serialize} from 'superjson'",
     ...routers.map(({ router, file }) => `import {${router}Router} from './${file}'`),
     '',
-    'const t=initTRPC.create({transformer:superjson})',
+    '/** An input as JSON alone had it: without the keys whose value is `undefined`. */',
+    'function withoutUndefined(value:unknown):unknown{',
+    'if(Array.isArray(value))return value.map(withoutUndefined)',
+    "if(value===null||typeof value!=='object'||Object.getPrototypeOf(value)!==Object.prototype)return value",
+    'return Object.fromEntries(Object.entries(value).flatMap(([key,item])=>item===undefined?[]:[[key,withoutUndefined(item)]]))',
+    '}',
+    '',
+    'const t=initTRPC.create({transformer:{input:{serialize,deserialize:(value)=>withoutUndefined(deserialize(value))},output:{serialize,deserialize}}})',
     '',
     `export const appRouter=t.router({${routers.map(({ router }) => `${router}:${router}Router`).join(',')}})`,
   ].join('\n')

@@ -65,5 +65,9 @@ describe('generated client', () => {
     await expect(client.todos.getTodosTodoId.query({ todoId: 99 })).rejects.toMatchObject({
       data: { code: 'NOT_FOUND' },
     })
+    // An optional filter left undefined is no filter, not a value the schema refuses.
+    const filter: { done?: boolean } = {}
+    Object.defineProperty(filter, 'done', { value: undefined, enumerable: true })
+    expect(await client.todos.getTodos.query(filter)).toStrictEqual([created])
   })
 })

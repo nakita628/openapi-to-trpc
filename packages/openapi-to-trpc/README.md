@@ -120,11 +120,17 @@ export const usersRouter = t.router({
 ```ts
 // src/routes/index.ts
 import { initTRPC } from '@trpc/server'
-import superjson from 'superjson'
+import { deserialize, serialize } from 'superjson'
 
 import { usersRouter } from './users'
 
-const t = initTRPC.create({ transformer: superjson })
+// `withoutUndefined` (left out here) drops the keys of an input whose value is `undefined`
+const t = initTRPC.create({
+  transformer: {
+    input: { serialize, deserialize: (value) => withoutUndefined(deserialize(value)) },
+    output: { serialize, deserialize },
+  },
+})
 
 export const appRouter = t.router({ users: usersRouter })
 ```
@@ -143,6 +149,16 @@ A new router whose filename is taken, by another router (`/userAPIKeys` and `/us
 - The input merges path and query parameters with the JSON request body. An object body is flattened next to the parameters; any other body goes under `body`. Header and cookie parameters are left to your tRPC context.
 - The output is the first `2xx` JSON response.
 - Each resolver starts as a `NOT_IMPLEMENTED` stub. Replace it with your implementation, and build the procedure on your own middleware (`authed.input(…)`) where you need it. On the next run only what the document owns is regenerated: each procedure's `.input()` / `.output()`, the generator's imports and a stub for each new operation; a procedure whose operation left the document is removed. Your resolvers, the procedures they build on, `.use()` / `.meta()`, comments, other entries of the router, your imports of other modules and any other code in the file (a customized `initTRPC`, helpers) are kept.
+
+### Transformer
+
+The `appRouter` is created with the [superjson](https://github.com/flightcontrolhq/superjson) transformer, and the generated client sends and reads with it. An `int64` is validated into a `bigint`, which JSON alone cannot carry: without a transformer a procedure whose output has one fails with `Do not know how to serialize a BigInt`. With it a `bigint` (and a `Date`, a `Map`, a `Set`) arrives as what the resolver returned. Install it next to tRPC: `npm install superjson`.
+
+- tRPC serializes with the transformer of the router it serves, so `src/routes/index.ts` is the one place that sets it. The router files keep their own `initTRPC.create()`, customized or not.
+- superjson also sends a key whose value is `undefined`, which JSON dropped and which the validator of an optional key refuses. The `appRouter` therefore reads an input without those keys, so `client.todos.getTodos.query({ done: undefined })` is the same call as `query({})`, from any client.
+- An `appRouter` you assemble yourself instead of the generated one needs the transformer too: copy it from `src/routes/index.ts`, or use `initTRPC.create({ transformer: superjson })` (`import superjson from 'superjson'`) and leave `undefined` keys out of the input.
+- Both sides have to agree. A client you write by hand passes it to its link, `httpBatchLink({ url, transformer: superjson })`, and a raw HTTP call wraps its input and reads the result under `json` (`{"json":{"title":"Buy milk"}}`).
+- superjson 2 is ESM-only: a server compiled to CommonJS needs a Node.js that can `require` an ES module (20.19, 22.12 or later).
 
 ## CLI Reference
 
@@ -255,14 +271,6 @@ export default defineConfig({
   client: { output: 'src/client.ts', baseUrl: '/trpc' },
 })
 ```
-
-### Transformer
-
-The `appRouter` is created with the [superjson](https://github.com/flightcontrolhq/superjson) transformer, and the generated client sends and reads with it. An `int64` is validated into a `bigint`, which JSON alone cannot carry: without a transformer a procedure whose output has one fails with `Do not know how to serialize a BigInt`. With it a `bigint` (and a `Date`, a `Map`, a `Set`) arrives as what the resolver returned. Install it next to tRPC: `npm install superjson`.
-
-- tRPC serializes with the transformer of the router it serves, so `src/routes/index.ts` is the one place that sets it. The router files keep their own `initTRPC.create()`, customized or not.
-- An `appRouter` you assemble yourself instead of the generated one needs it too: `initTRPC.create({ transformer: superjson })`.
-- Both sides have to agree. A client you write by hand passes it to its link, `httpBatchLink({ url, transformer: superjson })`, and a raw HTTP call wraps its input and reads the result under `json` (`{"json":{"title":"Buy milk"}}`).
 
 Recursive schemas (self or mutual `$ref` cycles) are supported for every validator library.
 

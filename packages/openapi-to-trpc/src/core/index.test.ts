@@ -352,11 +352,32 @@ export const realTimeEventsRouter = t.router({
 })
 `)
     expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
-import superjson from 'superjson'
+import { deserialize, serialize } from 'superjson'
 import { realTimeEventsRouter } from './real-time-events'
 import { userProfilesRouter } from './user-profiles'
 
-const t = initTRPC.create({ transformer: superjson })
+/** An input as JSON alone had it: without the keys whose value is \`undefined\`. */
+function withoutUndefined(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutUndefined)
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Object.getPrototypeOf(value) !== Object.prototype
+  )
+    return value
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, item]) =>
+      item === undefined ? [] : [[key, withoutUndefined(item)]],
+    ),
+  )
+}
+
+const t = initTRPC.create({
+  transformer: {
+    input: { serialize, deserialize: (value) => withoutUndefined(deserialize(value)) },
+    output: { serialize, deserialize },
+  },
+})
 
 export const appRouter = t.router({
   realTimeEvents: realTimeEventsRouter,
@@ -588,11 +609,32 @@ paths:
     await generate(value)
     expect(list()).toStrictEqual(['index-2.ts', 'index.ts', 'trpc-client-2.ts', 'trpc-client.ts'])
     expect(read('index.ts')).toBe(`import { initTRPC } from '@trpc/server'
-import superjson from 'superjson'
+import { deserialize, serialize } from 'superjson'
 import { IndexRouter } from './index-2'
 import { trpcClientRouter } from './trpc-client-2'
 
-const t = initTRPC.create({ transformer: superjson })
+/** An input as JSON alone had it: without the keys whose value is \`undefined\`. */
+function withoutUndefined(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutUndefined)
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Object.getPrototypeOf(value) !== Object.prototype
+  )
+    return value
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, item]) =>
+      item === undefined ? [] : [[key, withoutUndefined(item)]],
+    ),
+  )
+}
+
+const t = initTRPC.create({
+  transformer: {
+    input: { serialize, deserialize: (value) => withoutUndefined(deserialize(value)) },
+    output: { serialize, deserialize },
+  },
+})
 
 export const appRouter = t.router({ Index: IndexRouter, trpcClient: trpcClientRouter })
 `)

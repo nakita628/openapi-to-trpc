@@ -94,6 +94,11 @@ describe('generated routers', () => {
       author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
       views: 5n,
     })
+    // An optional key passed as `undefined` is left out, as JSON alone had it: superjson would
+    // send it, and the validators of an optional key refuse one that is there and undefined.
+    await expect(client.posts.getPosts.query({ limit: undefined })).rejects.toMatchObject({
+      data: { code: 'NOT_IMPLEMENTED' },
+    })
   })
 
   it('does not annotate effect recursive schemas as Codec<any>', () => {

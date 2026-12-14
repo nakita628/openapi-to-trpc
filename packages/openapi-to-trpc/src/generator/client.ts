@@ -33,8 +33,8 @@ function makeBaseUrl(baseUrl: BaseUrl) {
  * The typed tRPC client: `createTRPCClient<typeof appRouter>` over one `httpBatchLink`. Only the
  * type of the router is imported (`appRouter` from `router`), so no server code reaches the
  * bundle. The link carries the superjson transformer the `appRouter` is created with, without
- * which neither side reads the other. `credentials` is passed on by the link's `fetch`, the way the tRPC guide sends
- * cookies, and nothing is written without it.
+ * which neither side reads the other. `credentials` is passed on by the link's `fetch`, the way
+ * the tRPC guide sends cookies, and nothing is written without it.
  */
 export function makeClient(router: string, baseUrl: BaseUrl, credentials?: Credentials) {
   const { imports, declarations, url } = makeBaseUrl(baseUrl)
