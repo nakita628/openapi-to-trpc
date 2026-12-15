@@ -11,8 +11,16 @@ describe('parseConfig', () => {
     ['/trpc', '/trpc'],
     [{ env: 'VITE_API_URL' }, { env: 'VITE_API_URL', source: 'import.meta.env' }],
     [
+      { env: 'API_URL', source: 'process.env' },
+      { env: 'API_URL', source: 'process.env' },
+    ],
+    [
       { env: 'API_URL', import: '@/env' },
       { env: 'API_URL', import: '@/env', name: 'env' },
+    ],
+    [
+      { env: 'API_URL', import: '../env', name: 'environment' },
+      { env: 'API_URL', import: '../env', name: 'environment' },
     ],
   ])('reads client.baseUrl %j as %j', (baseUrl, decoded) => {
     const client = { output: 'src/client.ts', ...(baseUrl === undefined ? {} : { baseUrl }) }
@@ -99,7 +107,7 @@ describe('parseConfig', () => {
     ],
     [
       { input: 'openapi.yaml', components: { schemas: { output: 'a.ts', split: true } } },
-      'components.schemas: split mode requires directory, not .ts file',
+      'components.schemas.output: split mode requires directory, not .ts file',
     ],
     [
       { input: 'openapi.yaml', components: { output: 'a.ts', schemas: { output: 'b.ts' } } },
@@ -151,6 +159,51 @@ describe('parseConfig', () => {
       { input: 'openapi.yaml', client: { output: 'src/routes/index.ts' } },
       'client.output and output both write to src/routes/index.ts. Give each its own output path.',
     ],
+    // Each field of an environment base URL answers for itself, whichever form it belongs to.
+    [
+      {
+        input: 'openapi.yaml',
+        client: { output: 'a.ts', baseUrl: { env: 'A', source: 'window' } },
+      },
+      'client.baseUrl.source: Expected "import.meta.env" | "process.env"',
+    ],
+    [
+      {
+        input: 'openapi.yaml',
+        client: { output: 'a.ts', baseUrl: { env: 'A', import: '@/env', source: 'process.env' } },
+      },
+      'client.baseUrl.source: not with import: env is read from the object it exports',
+    ],
+    [
+      { input: 'openapi.yaml', client: { output: 'a.ts', baseUrl: { env: 'A', name: 'env' } } },
+      'client.baseUrl.name: goes with import: the export env is read from',
+    ],
+    [
+      {
+        input: 'openapi.yaml',
+        client: { output: 'a.ts', baseUrl: { env: 'A', import: '@/env', name: 'client' } },
+      },
+      'client.baseUrl.name: must not be a name the client file binds itself (client, appRouter, createTRPCClient, httpBatchLink, serialize, deserialize, withoutUndefined, transformer)',
+    ],
+    [
+      { input: 'openapi.yaml', client: { output: 'a.ts', baseUrl: { env: 'A-B' } } },
+      'client.baseUrl.env: must be the name of an environment variable',
+    ],
+    [
+      { input: 'openapi.yaml', client: { output: 'a.ts', baseUrl: { import: '@/env' } } },
+      'client.baseUrl.env: Missing key',
+    ],
+    // An empty path names nothing: as a directory it would be the root of the filesystem.
+    [{ input: 'openapi.yaml', output: '' }, 'output: must not be empty'],
+    [{ input: 'openapi.yaml', components: { output: '' } }, 'components.output: must not be empty'],
+    [
+      { input: 'openapi.yaml', components: { schemas: { output: '' } } },
+      'components.schemas.output: must not be empty',
+    ],
+    [{ input: 'openapi.yaml', type: { output: '.ts' } }, 'type.output: must be .ts file'],
+    [{ input: '.yaml' }, 'input: must be .yaml | .yml | .json | .tsp, or an http(s) URL'],
+    [{ input: 'openapi.yaml', format: [] }, 'format: must be an oxfmt FormatConfig object'],
+    [{ input: 'openapi.yaml', format: 'x' }, 'format: must be an oxfmt FormatConfig object'],
   ])('rejects %j', (config, message) => {
     const error = Effect.runSync(Effect.flip(parseConfig(config)))
     expect({ _tag: error._tag, message: error.message }).toStrictEqual({

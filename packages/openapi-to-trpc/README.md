@@ -324,6 +324,8 @@ With `import`, the export is `env` unless `name` says otherwise:
 baseUrl: { env: 'API_URL', import: '../config', name: 'config' } // config.API_URL
 ```
 
+`source` goes with `{ env }` alone and `name` with `import`; a `name` the client file binds itself (`client`, `transformer`, ...) is refused, since the file would declare it twice.
+
 ### Cookies
 
 A client of an API on another origin needs `credentials: 'include'` to send its cookies. `client.credentials` writes it into the link's `fetch`, as the [tRPC guide](https://trpc.io/docs/client/cors) does:
