@@ -481,20 +481,17 @@ export class ConfigError extends Schema.TaggedError<ConfigError>()('ConfigError'
   notFound: Schema.optionalKey(Schema.Boolean),
 }) {}
 
-// Built once and reused at the edge rather than per call. Unknown keys are rejected: a
-// misspelled field would otherwise be dropped silently and what it asks for never written.
-const decodeConfig = Schema.decodeUnknownEffect(ConfigSchema, { onExcessProperty: 'error' })
-const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1()
-
 /**
  * Validates an already-loaded config object. The first issue is reported as
  * `<a.b.c>: <message>`: a config file is written by hand, so naming the field that is wrong
  * matters more than listing every consequence of it.
  */
 export function parseConfig(config: unknown): Effect.Effect<Config, ConfigError> {
-  return decodeConfig(config).pipe(
+  // Unknown keys are rejected: a misspelled field would otherwise be dropped silently and what
+  // it asks for never written.
+  return Schema.decodeUnknownEffect(ConfigSchema, { onExcessProperty: 'error' })(config).pipe(
     Effect.mapError((error) => {
-      const [issue] = formatIssue(error.issue).issues
+      const [issue] = SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues
       if (issue === undefined) return new ConfigError({ message: 'Invalid config' })
       const path = (issue.path ?? [])
         .map((segment) => String(typeof segment === 'object' ? segment.key : segment))

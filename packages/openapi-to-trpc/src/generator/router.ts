@@ -5,8 +5,6 @@ import { capitalize, toKebabCase, uniqueNames, words } from '../utils/index.js'
 import type { Context } from './components.js'
 import { LIBRARIES } from './library.js'
 
-const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const
-
 /**
  * tRPC procedures grouped by router name (the first path segment), in document order. GET becomes
  * a query, every other method a mutation; path/query parameters and the JSON body are merged into
@@ -26,10 +24,10 @@ export function makeProcedures(
     .filter(isPath)
     .flatMap((path) => {
       const item = paths[path]
-      return item === undefined ? [] : [{ path, item }]
-    })
-    .flatMap(({ path, item }) =>
-      METHODS.flatMap((method) => {
+      if (item === undefined) return []
+      return (
+        ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const
+      ).flatMap((method) => {
         const operation = item[method]
         if (operation === undefined) return []
         const input = makeInput(
@@ -53,8 +51,8 @@ export function makeProcedures(
         ].join('')
         const name = `${method}${words(path).map(capitalize).join('')}`
         return [{ router: makeRouterName(path), name, chain }]
-      }),
-    )
+      })
+    })
   return new Map(
     Array.from(
       Map.groupBy(procedures, (p) => p.router),
@@ -65,9 +63,6 @@ export function makeProcedures(
     ),
   )
 }
-
-/** The keys superjson refuses to serialize, in an input or an output, at any depth. */
-const REFUSED = new Set(['__proto__', 'constructor', 'prototype'])
 
 /**
  * The first property of a schema, or of a schema it refers to, that superjson refuses: such a
@@ -90,8 +85,9 @@ function findRefusedKey(
     return findRefusedKey(openapi, openapi.components?.schemas?.[schemaRefToName(ref)], seen)
   }
   const { properties } = schema
+  // The keys superjson refuses to serialize, in an input or an output, at any depth.
   const own = isRecord(properties)
-    ? Object.keys(properties).find((key) => REFUSED.has(key))
+    ? Object.keys(properties).find((key) => ['__proto__', 'constructor', 'prototype'].includes(key))
     : undefined
   return own ?? findRefusedKey(openapi, Object.values(schema), seen)
 }

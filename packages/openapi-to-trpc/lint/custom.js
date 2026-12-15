@@ -19,6 +19,9 @@
 //                              comment does not
 //   custom/no-single-use-type  a private type alias of one short line that is named in one place is
 //                              written where it is used
+//   custom/no-single-use-constant a private module-level constant of three lines or fewer
+//                              that is named in one place is written where it is used; a
+//                              number keeps its name
 //   custom/no-constant-function a private module-level function that takes nothing is a
 //                              value: a const, or the expression where it is used
 //   custom/no-import-alias     a module-level constant does not rename an import
@@ -76,20 +79,11 @@ import path from 'node:path'
 
 import MANIFEST from '../package.json' with { type: 'json' }
 
-const TEST_FILE = /\.test\.tsx?$/u
-const SHIPPED_FILE = /(?:^|\/)src\//u
-// camelCase, PascalCase or UPPER_SNAKE_CASE. A leading `_` marks a binding that is taken out
-// of a rest pattern and not read, and a leading `$` is how OpenAPI spells `$ref`.
-const IDENTIFIER_CASE =
-  /^[_$]?(?:[a-z][A-Za-z0-9]*|[A-Z][A-Za-z0-9]*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)?$/u
 const DECLARED = new Set([
   ...Object.keys(MANIFEST.dependencies),
   ...Object.keys(MANIFEST.peerDependencies ?? {}),
   ...Object.keys(MANIFEST.optionalDependencies ?? {}),
 ])
-const BUILTINS = new Set(builtinModules)
-const PREDICATE_PREFIX = /^(?:is|has|can)[A-Z]/u
-const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/u
 // The lines a returned expression, or a type, may span and still be a step to write where it is
 // used. A longer one has a name of its own, even when it is one `return`.
 const WRAPPER_MAX_LINES = 3
@@ -136,17 +130,12 @@ const PARTIAL_QUESTIONS = new Set([
   'has',
 ])
 
-// A Markdown file named in prose: `README.md`, `../../README.md`, `apps/todo/README.md`.
-// URLs are taken out first: the page a link names is not a file of this repository.
-const URL_IN_TEXT = /\bhttps?:\/\/\S+/gu
-const MARKDOWN_REFERENCE = /(?<![\w./-])(?:\.{1,2}\/)?[\w-]+(?:\/[\w.-]+)*\.md(?![\w-])/gu
-
 function filenameOf(context) {
   return context.filename ?? context.getFilename?.() ?? ''
 }
 
 function isTestPath(filename) {
-  return TEST_FILE.test(filename)
+  return /\.test\.tsx?$/u.test(filename)
 }
 
 // The directories a reference may be read against: the file's own and every one above it,
@@ -665,6 +654,53 @@ const plugin = {
         }
       },
     },
+    // Purpose: keep a short value where it is used, as `no-single-use-wrapper` keeps a step. A
+    //          private constant of three lines or fewer that is named in one place gives the
+    //          reader a jump and nothing else; what its comment said goes above the expression.
+    //          A number keeps its name: a bare one says nothing (`no-magic-numbers`).
+    // NG:      const METHODS = ['get', 'put', 'post', 'delete', 'patch']
+    //          METHODS.flatMap((method) => ...)
+    // OK:      ['get', 'put', 'post', 'delete', 'patch'].flatMap((method) => ...)
+    // OK:      const MAX_FILES = 256
+    'no-single-use-constant': {
+      meta: { docs: { description: 'a short private constant used once is written inline' } },
+      create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        const constants = new Map()
+        const uses = new Map()
+        return {
+          Program(node) {
+            const short = node.body.filter(
+              (statement) =>
+                statement.type === 'VariableDeclaration' &&
+                statement.declarations.length === 1 &&
+                statement.declarations[0].id.type === 'Identifier' &&
+                statement.declarations[0].init &&
+                typeof statement.declarations[0].init.value !== 'number' &&
+                isShort(statement.loc),
+            )
+            for (const { declarations } of short) {
+              constants.set(declarations[0].id.name, declarations[0].id)
+            }
+          },
+          Identifier(node) {
+            if (node.parent.type === 'VariableDeclarator' && node.parent.id === node) return
+            if (!isBindingReference(node)) return
+            uses.set(node.name, (uses.get(node.name) ?? 0) + 1)
+          },
+          'Program:exit'() {
+            for (const [name, id] of constants) {
+              if (uses.get(name) === 1) {
+                context.report({
+                  node: id,
+                  message: `\`${name}\` is short and is used in one place: write the value there. What the name or its comment says goes in a comment above the expression.`,
+                })
+              }
+            }
+          },
+        }
+      },
+    },
     // Purpose: keep a value a value. A private function that takes nothing returns the same
     //          thing every time it is called: it is a const, or the expression where it is used.
     //          An Effect program is a named function by `effect-gen-return`.
@@ -796,7 +832,7 @@ const plugin = {
       create(context) {
         return {
           TSTypeAliasDeclaration(node) {
-            if (!node.id || PASCAL_CASE.test(node.id.name)) return
+            if (!node.id || /^[A-Z][A-Za-z0-9]*$/u.test(node.id.name)) return
             context.report({
               node: node.id,
               message: `Name the type \`${node.id.name}\` in PascalCase, the way every other type here is written.`,
@@ -816,7 +852,12 @@ const plugin = {
       create(context) {
         if (isTestPath(filenameOf(context))) return {}
         function check(identifiers) {
-          for (const identifier of identifiers.filter(({ name }) => !IDENTIFIER_CASE.test(name))) {
+          // camelCase, PascalCase or UPPER_SNAKE_CASE. A leading `_` marks a binding that is
+          // taken out of a rest pattern and not read, and a leading `$` is how OpenAPI spells
+          // `$ref`.
+          const cased =
+            /^[_$]?(?:[a-z][A-Za-z0-9]*|[A-Z][A-Za-z0-9]*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)?$/u
+          for (const identifier of identifiers.filter(({ name }) => !cased.test(name))) {
             context.report({
               node: identifier,
               message: `Name \`${identifier.name}\` in camelCase (PascalCase for a schema or a class, UPPER_SNAKE_CASE for a module constant). An underscore inside a name is the casing of another language, and one at either end promises a privacy JavaScript does not keep.`,
@@ -848,7 +889,9 @@ const plugin = {
       meta: { docs: { description: 'shipped code imports only declared dependencies' } },
       create(context) {
         const filename = filenameOf(context)
-        if (isTestPath(filename) || !SHIPPED_FILE.test(filename.replaceAll('\\', '/'))) return {}
+        if (isTestPath(filename) || !/(?:^|\/)src\//u.test(filename.replaceAll('\\', '/'))) {
+          return {}
+        }
         function check(source) {
           if (source?.type !== 'Literal' || typeof source.value !== 'string') return
           if (['.', '/', 'node:'].some((prefix) => source.value.startsWith(prefix))) return
@@ -858,7 +901,7 @@ const plugin = {
           if (DECLARED.has(name)) return
           context.report({
             node: source,
-            message: BUILTINS.has(name)
+            message: builtinModules.includes(name)
               ? `Import the Node built-in as \`node:${source.value}\`.`
               : `\`${name}\` is not a \`dependency\` or \`peerDependency\` of package.json, so it is not installed where this package is. Declare it, or keep the import out of \`src\`.`,
           })
@@ -928,12 +971,17 @@ const plugin = {
           Program() {
             const directories = searchDirectoriesOf(filename)
             for (const comment of context.sourceCode.getAllComments()) {
-              const text = comment.value.replaceAll(URL_IN_TEXT, '')
-              const missing = text.match(MARKDOWN_REFERENCE)?.filter(
-                (reference) =>
-                  // oxlint-disable-next-line node/no-sync -- a rule visitor is synchronous; oxlint cannot await it
-                  !directories.some((directory) => existsSync(path.join(directory, reference))),
-              )
+              // A Markdown file named in prose: `README.md`, `../../README.md`,
+              // `apps/todo/README.md`. URLs are taken out first: the page a link names is not
+              // a file of this repository.
+              const text = comment.value.replaceAll(/\bhttps?:\/\/\S+/gu, '')
+              const missing = text
+                .match(/(?<![\w./-])(?:\.{1,2}\/)?[\w-]+(?:\/[\w.-]+)*\.md(?![\w-])/gu)
+                ?.filter(
+                  (reference) =>
+                    // oxlint-disable-next-line node/no-sync -- a rule visitor is synchronous; oxlint cannot await it
+                    !directories.some((directory) => existsSync(path.join(directory, reference))),
+                )
               for (const reference of missing ?? []) {
                 context.report({
                   loc: comment.loc,
@@ -951,7 +999,9 @@ const plugin = {
         if (isTestPath(filenameOf(context))) return {}
         return {
           FunctionDeclaration(node) {
-            if (!node.id || PREDICATE_PREFIX.test(node.id.name) || !returnsBoolean(node)) return
+            if (!node.id || /^(?:is|has|can)[A-Z]/u.test(node.id.name) || !returnsBoolean(node)) {
+              return
+            }
             context.report({
               node: node.id,
               message: `\`${node.id.name}\` answers a yes/no question, so name it \`is\`/\`has\`/\`can\` — e.g. \`is${node.id.name[0].toUpperCase()}${node.id.name.slice(1)}\` — and the call site reads as the question it asks.`,

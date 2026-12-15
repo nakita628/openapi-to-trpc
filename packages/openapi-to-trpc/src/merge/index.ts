@@ -15,8 +15,6 @@ import {
 import type { Source } from '../helper/syntax.js'
 import { applyEdits, skipTrivia } from '../utils/index.js'
 
-const RESOLVERS = new Set(['query', 'mutation', 'subscription'])
-
 /** The procedure calls the generator owns: they come from the OpenAPI document. */
 const CONTRACT = ['input', 'output'] as const
 
@@ -275,7 +273,7 @@ function findProcedures({ source, object }: Router): readonly Procedure[] {
   return object.properties.flatMap((property) => {
     if (!isPropertyAssignment(property) || !isMethodCall(property.value)) return []
     const { callee } = property.value
-    return RESOLVERS.has(callee.property.name)
+    return ['query', 'mutation', 'subscription'].includes(callee.property.name)
       ? [
           {
             name: nameOf(source, property),

@@ -12,8 +12,6 @@ import type {
   VariableDeclaration,
 } from 'oxc-parser'
 
-const PARSER_OPTIONS = { lang: 'ts', sourceType: 'module' } as const
-
 /**
  * A parsed TypeScript module. The tree is read for positions, names and kinds only: the text of
  * a node is sliced from `code` by its position, so what is written back is the source as it
@@ -32,7 +30,7 @@ export type Source = {
 /** Parses a TypeScript module; one that does not parse comes back with its `errors`. */
 export function parseSource(code: string): Source {
   // oxlint-disable-next-line node/no-sync -- parses a string in memory; nothing is read or awaited
-  const { program, errors } = parseSync('module.ts', code, PARSER_OPTIONS)
+  const { program, errors } = parseSync('module.ts', code, { lang: 'ts', sourceType: 'module' })
   return { code, program, errors: errors.map((error) => error.message) }
 }
 

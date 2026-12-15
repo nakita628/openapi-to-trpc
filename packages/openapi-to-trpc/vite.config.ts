@@ -158,6 +158,14 @@ export default defineConfig({
       //          function apply(edits: readonly Edit[]) { ... }
       // OK:      function apply(edits: readonly { readonly start: number; readonly end: number }[]) { ... }
       'custom/no-single-use-type': 'error',
+      // Purpose: keep a short value where it is used, as `no-single-use-wrapper` keeps a step. A
+      //          private constant of three lines or fewer that is named in one place gives the
+      //          reader a jump and nothing else; what its comment said goes above the expression.
+      //          A number keeps its name: a bare one says nothing (`no-magic-numbers`).
+      // NG:      const METHODS = ['get', 'put', 'post', 'delete', 'patch']
+      //          METHODS.flatMap((method) => ...)
+      // OK:      ['get', 'put', 'post', 'delete', 'patch'].flatMap((method) => ...)
+      'custom/no-single-use-constant': 'error',
       // Purpose: keep a value a value. A private function that takes nothing returns the same
       //          thing every time it is called: it is a const, or the expression where it is used.
       //          An Effect program is a named function by `effect-gen-return`.

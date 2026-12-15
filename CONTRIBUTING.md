@@ -308,8 +308,10 @@ Effect-specific shapes are in the Effect rule.
 - Write it inline. A private function whose body is three lines or fewer is written where it
   is used when it is named in one place (`custom/no-single-use-wrapper`), and so is a private
   type of one short line (`custom/no-single-use-type`); what its comment said goes above the
-  expression. A type guard and an Effect program keep their names. A private function that
-  takes nothing is a const (`custom/no-constant-function`). A module-level constant does
+  expression. A type guard and an Effect program keep their names. A private constant of three
+  lines or fewer that is named in one place is written there too
+  (`custom/no-single-use-constant`); a number keeps its name. A private function that takes
+  nothing is a const (`custom/no-constant-function`). A module-level constant does
   not rename an import (`custom/no-import-alias`).
 - `src` imports only a `dependency` of `package.json` (`custom/no-undeclared-dependency`), and a
   comment that names a Markdown file points at one that exists
