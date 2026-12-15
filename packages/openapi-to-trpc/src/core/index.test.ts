@@ -1235,8 +1235,11 @@ export const postsRouter = t.router({
   })
 
   it('reports an unreadable input', async () => {
-    // The message is the parser's own and names the absolute path, so the tag is what is held.
     const error = await runError({ input: 'missing.yaml' })
-    expect(error._tag).toBe('GenerateError')
+    const file = path.resolve('missing.yaml')
+    expect({ _tag: error._tag, message: error.message }).toStrictEqual({
+      _tag: 'OpenAPIError',
+      message: `Error opening file ${file}: ENOENT: no such file or directory, open '${file}'`,
+    })
   })
 })

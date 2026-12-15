@@ -10,9 +10,13 @@ const PARSER_IMPORT = {
     'the parser is called in src/helper/syntax.ts only: import the types, and its functions from there',
 }
 
+// A file is read and written through the `FileSystem` service, in one module.
 const FILE_IMPORTS = [
-  { name: 'node:fs', message: 'file I/O belongs in src/core' },
-  { name: 'node:fs/promises', message: 'file I/O belongs in src/core' },
+  { name: 'node:fs', message: 'file I/O belongs in src/file, through the FileSystem service' },
+  {
+    name: 'node:fs/promises',
+    message: 'file I/O belongs in src/file, through the FileSystem service',
+  },
 ]
 
 // oxlint-disable-next-line import/no-default-export -- Vite resolves the config through its default export
@@ -67,9 +71,9 @@ export default defineConfig({
       perf: 'error',
     },
     // Strict by design: exceptions live next to the code as `oxlint-disable-next-line` with a
-    // reason, never as `'off'` here. The list mirrors nakita628/hono-takibi minus its Effect
-    // rules; rules in the correctness / suspicious / perf categories are already errors via
-    // `categories` above and are not restated.
+    // reason, never as `'off'` here. The list mirrors nakita628/hono-takibi, nakita628/takibi-hono
+    // and nakita628/wakusei; rules in the correctness / suspicious / perf categories are already
+    // errors via `categories` above and are not restated.
     rules: {
       // The tests (jest plugin). Codegen tests own a byte-for-byte contract: equality is strict,
       // a primitive is compared with toBe, and nothing is a snapshot — the expected text is in
@@ -131,6 +135,38 @@ export default defineConfig({
       'custom/effect-promise-import': 'error',
       'custom/no-effect-context': 'error',
       'custom/function-declaration': 'error',
+      // Purpose: keep a step that is one short expression where it is used. A private function
+      //          that returns three lines or fewer and is named in one place gives the reader a
+      //          jump and nothing else.
+      //          A comment above it says why it has a name, a type guard narrows only as a
+      //          function, and an Effect program is a named function by `effect-gen-return`.
+      // NG:      function localRouterName(router: string) { return `${router}Router` }
+      //          const local = localRouterName(router)
+      // OK:      const local = `${router}Router`
+      // OK:      /** Whether a file of the router directory can be a router file. */
+      //          function isRouterFileName(entry: string) { return entry.endsWith('.ts') }
+      // OK:      function isPath(key: string): key is `/${string}` { return key.startsWith('/') }
+      // OK:      function load(path: string) { return Effect.gen(function* () { ... }) }
+      'custom/no-single-use-wrapper': 'error',
+      // Purpose: keep a type that is one short line where it is used, as `no-single-use-wrapper`
+      //          keeps an expression. A private alias named in one place gives the reader a
+      //          jump and nothing else. A comment above it says why it has a name.
+      // NG:      type Edit = { readonly start: number; readonly end: number }
+      //          function apply(edits: readonly Edit[]) { ... }
+      // OK:      function apply(edits: readonly { readonly start: number; readonly end: number }[]) { ... }
+      // OK:      /** The object literal passed to `t.router(...)`, and the file it is in. */
+      //          type Router = { readonly source: Source; readonly object: ObjectExpression }
+      'custom/no-single-use-type': 'error',
+      // Purpose: name a value of a package where it is used. A module-level constant that only
+      //          renames an import is one more name for the same thing.
+      // NG:      export const fileSystemLayer = NodeFileSystem.layer
+      // OK:      Effect.provide(NodeFileSystem.layer)
+      'custom/no-import-alias': 'error',
+      // Purpose: keep a missing value missing. An empty string in its place hands the
+      //          question to whoever reads it next, who can no longer tell the two apart.
+      // NG:      const alias = config.pathAlias ?? ''
+      // OK:      const { pathAlias } = config   // and ask `pathAlias !== undefined` where it is read
+      'custom/no-empty-string-fallback': 'error',
       'custom/predicate-is-name': 'error',
       'custom/type-pascal-case': 'error',
       // Purpose: make a test compare the whole value, so a regression in the rest cannot pass.
@@ -425,15 +461,16 @@ export default defineConfig({
       // A type import and a value import of one module stay two statements
       // (`import/consistent-type-specifier-style`); anything else is one.
       'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }],
-      // A ratchet, not a target: the widest module today (src/core/files.ts) imports 8 others,
-      // and a module that needs more is doing the work of two.
-      'import/max-dependencies': ['error', { max: 8 }],
+      // A ratchet, not a target: the widest module today (src/core/index.ts, which hands the
+      // document from one layer to the next) imports 11 others, and a module that needs more
+      // is doing the work of two.
+      'import/max-dependencies': ['error', { max: 11 }],
       // The process is configured by a config file and flags, never by the environment,
       // and only the CLI entry decides when it ends.
       'node/no-process-env': 'error',
       'unicorn/no-process-exit': 'error',
       // An Effect program reads files through the FileSystem service; a `*Sync` call
-      // blocks the event loop under `concurrency: 'unbounded'`.
+      // blocks the event loop.
       'node/no-sync': 'error',
       // A promise is built by `Effect.tryPromise` around an API that returns one, not by hand.
       'promise/avoid-new': 'error',
@@ -512,14 +549,25 @@ export default defineConfig({
       'max-nested-callbacks': ['error', 3],
       'max-classes-per-file': ['error', 1],
 
-      // Conditions. A condition is a boolean or an explicit question: an `any`, an object the
-      // types call always present and a union of a schema with a boolean are compared, so
-      // `0`, `false` and `null` are never dropped by accident. An optional string stays a
-      // condition: `if (description)` means "written and not empty".
+      // Conditions. A condition is a boolean, or a string that is always there. Whoever writes
+      // it says which "nothing" is meant: a value that may be missing is compared with
+      // `undefined` or `null`, whichever its type holds, and a string that may be missing
+      // says whether the empty one counts. As nakita628/wakusei and nakita628/takibi-hono.
+      // NG:      if (target) { ... }             // target: Target | undefined
+      // OK:      if (target !== undefined) { ... }
+      // NG:      if (alias) { ... }              // alias: string | undefined
+      // OK:      if (alias !== undefined && alias !== '') { ... }
+      // NG:      names.filter((_, index) => found[index])   // boolean | undefined
+      // OK:      names.filter((_, index) => found[index] === true)
       // A number is never a condition (`allowNumber: false`): `if (minimum)` loses `0`.
       'typescript/strict-boolean-expressions': [
         'error',
-        { allowNullableBoolean: true, allowNullableString: true, allowNumber: false },
+        {
+          allowNullableBoolean: false,
+          allowNullableString: false,
+          allowNullableObject: false,
+          allowNumber: false,
+        },
       ],
       // What the types call impossible is not asked: a bare `x !== null` on a type without
       // `null` hides that the type, or the check, is wrong.
@@ -542,7 +590,7 @@ export default defineConfig({
       'oxc/no-const-enum': 'error',
       'typescript/parameter-properties': 'error',
       'typescript/no-empty-interface': 'error',
-      // The two classes of this package are tagged errors; these keep a third honest.
+      // The classes of this package are tagged errors; these keep any other honest.
       'typescript/class-literal-property-style': 'error',
       'typescript/prefer-return-this-type': 'error',
       'typescript/related-getter-setter-pairs': 'error',
@@ -676,9 +724,9 @@ export default defineConfig({
       'jest/no-untyped-mock-factory': 'error',
       'jest/no-unneeded-async-expect-function': 'error',
     },
-    // Architecture: cli → core → (config, generator, merge) → helper → utils, and `constants`
-    // under all of them. Each directory may import only the siblings named in its message; the
-    // regexes match relative specifiers only.
+    // Architecture: cli → core → (config, emit, generator, merge, openapi) → (format, file,
+    // helper) → (constants, context, utils). Each directory may import only the siblings named
+    // in its message; the regexes match relative specifiers only.
     overrides: [
       {
         // Size ratchets for shipped code. The limits are the tightest that hold today: the
@@ -703,29 +751,32 @@ export default defineConfig({
         },
       },
       {
+        // Purpose: `context` declares what a run shares: a service is a name and a type, so the
+        //          layer reads nothing of the project. It is read where a file is written
+        //          (`emit`) and provided where a run starts (`core`); `format`, `file`, `helper`
+        //          and `generator` take what they need as arguments.
+        // NG:      import { fmt } from '../format/index.js'
+        // OK:      import { Context } from 'effect'
+        files: ['src/context/**'],
+        rules: {
+          'custom/no-effect-context': 'off',
+          'no-restricted-imports': [
+            'error',
+            {
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
+              patterns: [
+                { regex: String.raw`^\.`, message: 'leaf module: context imports nothing' },
+              ],
+            },
+          ],
+        },
+      },
+      {
         // A function of `utils` stands alone (see lint/custom.js): it imports nothing at all.
         files: ['src/utils/**'],
         rules: {
           'custom/standalone-function': 'error',
           'custom/require-test-file': 'error',
-        },
-      },
-      {
-        files: ['src/helper/**'],
-        rules: {
-          'custom/require-test-file': 'error',
-          'no-restricted-imports': [
-            'error',
-            {
-              paths: FILE_IMPORTS,
-              patterns: [
-                {
-                  regex: String.raw`^(\.\./)+(cli|config|core|generator|merge)(/.*)?$`,
-                  message: 'helper may only import constants, utils',
-                },
-              ],
-            },
-          ],
         },
       },
       {
@@ -744,16 +795,77 @@ export default defineConfig({
         },
       },
       {
+        // Purpose: each meets one thing outside the program (oxfmt, the `FileSystem` service,
+        //          oas-truth) and turns it into an Effect with a tagged error. They take what
+        //          they need as arguments and read nothing of the project.
+        // NG:      import { WriteOptions } from '../context/index.js'
+        // OK:      export function fmt(input: string, config: FormatConfig = {}) { ... }
+        files: ['src/format/**', 'src/file/**', 'src/openapi/**'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
+              patterns: [
+                {
+                  regex: String.raw`^\.\./`,
+                  message: 'leaf module: no project-internal imports allowed',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['src/helper/**'],
+        rules: {
+          'custom/require-test-file': 'error',
+          'no-restricted-imports': [
+            'error',
+            {
+              paths: FILE_IMPORTS,
+              patterns: [
+                {
+                  regex: String.raw`^(\.\./)+(cli|config|context|core|emit|file|format|generator|merge|openapi)(/.*)?$`,
+                  message: 'helper may only import constants, utils',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
         files: ['src/config/**'],
         rules: {
           'no-restricted-imports': [
             'error',
             {
-              paths: [PARSER_IMPORT],
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
               patterns: [
                 {
-                  regex: String.raw`^(\.\./)+(cli|core|generator|helper|merge|utils)(/.*)?$`,
+                  regex: String.raw`^(\.\./)+(cli|context|core|emit|file|format|generator|helper|merge|openapi|utils)(/.*)?$`,
                   message: 'config may only import constants',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // Purpose: `emit` formats and writes what it is handed, as the `WriteOptions` of the
+        //          run ask; it reads nothing of what generates the code.
+        // NG:      import { mergeRouter } from '../merge/index.js'
+        // OK:      import { fmt } from '../format/index.js'
+        files: ['src/emit/**'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
+              patterns: [
+                {
+                  regex: String.raw`^(\.\./)+(cli|config|constants|core|generator|helper|merge|openapi|utils)(/.*)?$`,
+                  message: 'emit may only import context, format, file',
                 },
               ],
             },
@@ -770,7 +882,7 @@ export default defineConfig({
               paths: [PARSER_IMPORT, ...FILE_IMPORTS],
               patterns: [
                 {
-                  regex: String.raw`^(\.\./)+(cli|config|core|generator)(/.*)?$`,
+                  regex: String.raw`^(\.\./)+(cli|config|context|core|emit|file|format|generator|openapi)(/.*)?$`,
                   message: 'merge may only import constants, helper, utils',
                 },
               ],
@@ -788,7 +900,7 @@ export default defineConfig({
               paths: [PARSER_IMPORT, ...FILE_IMPORTS],
               patterns: [
                 {
-                  regex: String.raw`^(\.\./)+(cli|config|core|merge)(/.*)?$`,
+                  regex: String.raw`^(\.\./)+(cli|config|context|core|emit|file|format|merge|openapi)(/.*)?$`,
                   message: 'generator may only import its own modules, constants, helper, utils',
                 },
               ],
@@ -802,7 +914,7 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
-              paths: [PARSER_IMPORT],
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
               patterns: [
                 { regex: String.raw`^(\.\./)+cli(/.*)?$`, message: 'core may not import cli' },
               ],
@@ -816,10 +928,10 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
-              paths: [PARSER_IMPORT],
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
               patterns: [
                 {
-                  regex: String.raw`^(\.{1,2}/)+(generator|helper|merge|utils)(/.*)?$`,
+                  regex: String.raw`^(\.{1,2}/)+(context|emit|file|format|generator|helper|merge|openapi|utils)(/.*)?$`,
                   message: 'cli may only import config, constants, core',
                 },
               ],
@@ -828,12 +940,12 @@ export default defineConfig({
         },
       },
       {
-        // The convention plugin is an oxlint JS plugin: it walks an untyped ESTree and its
-        // contract with oxlint is a default export.
+        // The convention plugin is an oxlint JS plugin: it walks an untyped ESTree, so the
+        // rules that police `any` have nothing to read.
         files: ['lint/**'],
         rules: {
-          'import/no-default-export': 'off',
-          'import/no-anonymous-default-export': 'off',
+          // A rule asks a path that may be missing with a pattern, which no path matches as ''.
+          'custom/no-empty-string-fallback': 'off',
           'typescript/no-unsafe-argument': 'off',
           'typescript/no-unsafe-assignment': 'off',
           'typescript/no-unsafe-call': 'off',

@@ -124,9 +124,12 @@ describe('parseConfig', () => {
       { input: 'openapi.yaml', components: { schemas: { output: 'b.ts' }, package: '@p/c' } },
       'components: components.package goes with components.output: a per-type output names its package in its own block.',
     ],
+    // A key the config does not have is refused, not dropped: a misspelled field would
+    // otherwise never be acted on.
+    [{ input: 'openapi.yaml', outputs: 'src/routes' }, 'outputs: Expected no excess property'],
     [
       { input: 'openapi.yaml', components: { schemas: { output: 'b.ts', import: '@/schemas' } } },
-      'components.schemas.import: import is not taken: a generated file imports another one relatively, under pathAlias inside the directory that holds the router directory, or by package from another package.',
+      'components.schemas.import: Expected no excess property',
     ],
     [
       { input: 'openapi.yaml', components: { schemas: { output: 'b.ts', package: '@p c' } } },

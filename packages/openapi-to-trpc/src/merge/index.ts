@@ -249,7 +249,7 @@ function mergeProcedures(prev: Router, next: Router): readonly Edit[] {
     })),
     ...procedures.flatMap((procedure) => {
       const update = generated.get(procedure.name)
-      return update ? updateContract(procedure, update) : []
+      return update === undefined ? [] : updateContract(procedure, update)
     }),
     ...(added.length > 0
       ? [{ start: close, end: close, text: `${separator}${added.join(',')}` }]
@@ -259,13 +259,16 @@ function mergeProcedures(prev: Router, next: Router): readonly Edit[] {
 
 /** Replace, remove or add the `.input()` / `.output()` links of an existing procedure. */
 function updateContract(prev: Procedure, next: Procedure): readonly Edit[] {
+  // A link the generated procedure no longer has is replaced by nothing.
   const replaced = CONTRACT.flatMap((method) => {
     const link = prev.contract.get(method)
-    return link ? [{ ...link, text: next.contract.get(method)?.text ?? '' }] : []
+    const update = next.contract.get(method)
+    return link === undefined ? [] : [{ ...link, text: update === undefined ? '' : update.text }]
   })
-  const missing = CONTRACT.filter((method) => !prev.contract.has(method))
-    .map((method) => next.contract.get(method)?.text ?? '')
-    .join('')
+  const missing = CONTRACT.flatMap((method) => {
+    const link = next.contract.get(method)
+    return prev.contract.has(method) || link === undefined ? [] : [link.text]
+  }).join('')
   return missing === ''
     ? replaced
     : [...replaced, { start: prev.resolverStart, end: prev.resolverStart, text: missing }]

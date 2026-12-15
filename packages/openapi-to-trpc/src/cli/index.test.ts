@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it } from 'vite-plus/test'
 import { importDeclarations, parseSource } from '../helper/syntax.js'
 import { cli } from './index.js'
 
-const ENTRY_URL = new URL('../index.ts', import.meta.url).href
 const SPECS = path.resolve(import.meta.dirname, '../../../../test/specs')
 // SGR escapes the CLI formatter emits when stdout is a TTY, stripped so the assertions compare
 // plain text either way.
@@ -28,7 +27,7 @@ async function runCli(argv: readonly string[]) {
     error: (...args: readonly unknown[]) => stderr.push(args.map(String).join(' ')),
   })
   const exit = await Effect.runPromiseExit(
-    cli(ENTRY_URL).pipe(
+    cli().pipe(
       Effect.provideService(Console.Console, recorder),
       Effect.provide(Stdio.layerTest({ args: Effect.succeed(argv) })),
       Effect.provide(NodeServices.layer),
@@ -275,7 +274,7 @@ describe('openapi-to-trpc mode resolution', () => {
 
     expect(
       importDeclarations(parseSource(source)).map((declaration) => declaration.source.value),
-    ).toStrictEqual(['node:url', 'effect', 'effect', 'effect/cli', '../constants/index.js'])
+    ).toStrictEqual(['effect', 'effect/cli', '../../package.json', '../constants/index.js'])
     expect(
       Array.from(
         source.matchAll(/import\('(?<specifier>[^']+)'\)/gu),

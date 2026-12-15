@@ -5,4 +5,4 @@ import { Effect } from 'effect'
 
 import { cli } from './cli/index.js'
 
-NodeRuntime.runMain(cli(import.meta.url).pipe(Effect.provide(NodeServices.layer)))
+NodeRuntime.runMain(cli().pipe(Effect.provide(NodeServices.layer)))

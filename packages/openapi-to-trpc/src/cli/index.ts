@@ -1,9 +1,7 @@
-import { fileURLToPath } from 'node:url'
+import { Console, Effect, Option, Schema } from 'effect'
+import { Argument, CliError, Command, Flag } from 'effect/cli'
 
-import { Console, Effect, FileSystem, Option, Runtime, Schema } from 'effect'
-import type { PlatformError } from 'effect'
-import { Argument, CliError, CliOutput, Command, Flag } from 'effect/cli'
-
+import manifest from '../../package.json' with { type: 'json' }
 import { DEFAULT_CONFIG_FILE, INPUT_EXTENSIONS } from '../constants/index.js'
 
 const COMMAND_NAME = 'openapi-to-trpc'
@@ -117,69 +115,29 @@ const command = Command.make(COMMAND_NAME, commandLine, generate).pipe(
   Command.withDescription('Generate tRPC routers from OpenAPI or TypeSpec'),
   Command.withExamples([
     {
-      command: 'openapi-to-trpc openapi.yaml',
+      command: `${COMMAND_NAME} openapi.yaml`,
       description: 'Generate routers into src/routes and schemas into src/components',
     },
     {
-      command: 'openapi-to-trpc openapi.yaml -s valibot -o server/routers',
+      command: `${COMMAND_NAME} openapi.yaml -s valibot -o server/routers`,
       description: 'Pick the validator library and the router directory',
     },
     {
-      command: 'openapi-to-trpc',
+      command: COMMAND_NAME,
       description: `Run ./${DEFAULT_CONFIG_FILE}`,
     },
     {
-      command: 'openapi-to-trpc --config config/trpc.config.ts',
+      command: `${COMMAND_NAME} --config config/trpc.config.ts`,
       description: 'Run a config file from another location',
     },
   ]),
 )
 
 /**
- * Runs `openapi-to-trpc` against the command line `Stdio` provides: `NodeServices.layer` reads
- * it from the process, a test supplies its own through `Stdio.layerTest`.
- *
- * `entryUrl` is the `import.meta.url` of the executable, and `--version` is read from the
- * `package.json` beside it: `src/index.ts` and the `dist/cli.js` it is packed into both sit
- * one directory below the manifest. A manifest that is missing or malformed is a broken
- * install, so it fails — through the error channel, as a sentence.
+ * Runs `openapi-to-trpc` against the arguments the `Stdio` service supplies — the process's own
+ * on Node, a fixed list under `Stdio.layerTest`. `--version` is the manifest's, bundled in at
+ * build time.
  */
-export function cli(
-  entryUrl: string,
-): Effect.Effect<
-  void,
-  CliError.CliError | Error | PlatformError.PlatformError | Schema.SchemaError,
-  Command.Environment
-> {
-  return Effect.gen(function* () {
-    const manifestPath = fileURLToPath(new URL('../package.json', entryUrl))
-    const fs = yield* FileSystem.FileSystem
-    const source = yield* fs.readFileString(manifestPath)
-    const manifest = yield* Effect.try({
-      try: (): unknown => JSON.parse(source),
-      catch: (cause) => new Error(`${manifestPath} is not valid JSON`, { cause }),
-    })
-    const { version } = yield* Schema.decodeUnknownEffect(
-      Schema.Struct({ version: Schema.String }),
-    )(manifest)
-    return yield* Command.run(command, { version })
-  }).pipe(Effect.catchIf((error) => !CliError.isCliError(error), reportBrokenInstall))
-}
-
-/**
- * The version could not be read. `Command.run` renders the errors raised inside the
- * command, but this one is raised before it runs, so it is rendered here through the same
- * formatter and marked as already reported, so `runMain` does not print it a second time.
- */
-function reportBrokenInstall(cause: { readonly message: string }) {
-  return Effect.gen(function* () {
-    const error = new CliError.UserError({
-      cause,
-      userMessage: `Cannot read the version from package.json: ${cause.message}`,
-    })
-    error[Runtime.errorReported] = false
-    const formatter = yield* CliOutput.Formatter
-    yield* Console.error(formatter.formatError(error))
-    return yield* error
-  })
+export function cli(): Effect.Effect<void, CliError.CliError, Command.Environment> {
+  return Command.run(command, { version: manifest.version })
 }

@@ -99,8 +99,8 @@ means not done. If you only ran part of it, say which part.
   `reportUnusedDisableDirectives: 'deny'` is on, so a suppression that stopped firing must go.
 - **No `TODO` / `FIXME`.** `no-warning-comments` rejects them in source, textlint's `no-todo` in
   docs. Parked work belongs in the report.
-- **Failures are typed Effect errors**: `ConfigError`, `GenerateError`, `PlatformError`. See the
-  Effect rule.
+- **Failures are typed Effect errors**: `ConfigError`, `OpenAPIError`, `GenerateError`,
+  `FormatError`, `PlatformError`. See the Effect rule.
 - **Never hand-edit generated files:** `pnpm-lock.yaml` (let pnpm write it), `dist/`,
   `test/__generated__/`.
 - **Router files hold the user's code.** A regenerated router is merged into what is on disk
@@ -152,11 +152,14 @@ what the directory may import:
 ```text
 layer 0  constants                (what two layers would each spell out: imports nothing)
 layer 0  utils                    (standalone functions: imports nothing at all)
-layer 1  helper -> utils          (the one place that calls oxc-parser)
+layer 0  context                  (what a run shares, `WriteOptions`: imports nothing)
+layer 0  format, file, openapi    (oxfmt, the FileSystem service, oas-truth: import nothing)
+layer 1  helper -> constants, utils   (the one place that calls oxc-parser)
+layer 1  emit -> context, format, file
 layer 2  config -> constants
-layer 2  merge -> helper, utils   (pure: no node:fs)
-layer 2  generator -> helper, utils   (pure: its own modules besides, no node:fs)
-layer 3  core -> config, generator, merge, helper, utils
+layer 2  merge -> constants, helper, utils       (pure)
+layer 2  generator -> constants, helper, utils   (pure: its own modules besides)
+layer 3  core -> everything below
 layer 4  cli -> config, core      (both loaded lazily, through import()), constants
 entry    src/index.ts -> cli
 ```
@@ -167,6 +170,12 @@ of `src/utils` imports nothing, shares no constant and calls no other function o
 dependency, a constant or another function is a `helper`. Every module of both has its test
 beside it (`custom/require-test-file`).
 
+`format`, `file` and `openapi` each meet one thing outside the program and turn it into an
+Effect with a tagged error; they take what they need as arguments. `context` is the one place a
+`Context` service is declared (`custom/no-effect-context`): `core` provides the `WriteOptions`
+of a run and `emit` reads them. No module imports `node:fs`: a file is read and written through
+the `FileSystem` service, in `src/file`.
+
 Only `src/helper/syntax.ts` calls the parser; every other layer imports the types of the tree
 with `import type` and the functions that read it from there.
 
@@ -176,16 +185,21 @@ second. A new `src/` directory gets its own override.
 
 ### Responsibilities
 
-| Directory    | Owns                                                                                                                                                                                                                                                            | Never does                                          |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `constants/` | what two layers would otherwise each spell out: `COMPONENT_NAMES`, `INPUT_EXTENSIONS`, `DEFAULT_CONFIG_FILE`                                                                                                                                                    | import anything; hold what one module alone reads   |
-| `config/`    | the config schema, `defineConfig`, `parseConfig`, `readConfig`, `ConfigError`                                                                                                                                                                                   | import anything but `constants`                     |
-| `generator/` | code builders: `components.ts` (every component kind, imports), `router.ts` (procedures, routers, `appRouter`, router types), `library.ts` (what each validator library needs on top of oas-truth), `client.ts` (the typed tRPC client) — string in, string out | touch the filesystem or run an Effect               |
-| `merge/`     | `mergeRouter`: a regenerated router merged into what the user already wrote                                                                                                                                                                                     | know about OpenAPI                                  |
-| `utils/`     | standalone string and list functions (`capitalize`, `words`, `toKebabCase`, `looseName`, `uniqueNames`, `applyEdits`, `skipTrivia`)                                                                                                                             | import anything, share a constant, call one another |
-| `helper/`    | `syntax.ts`: a TypeScript module parsed with oxc-parser, and what a caller reads off its tree (top-level variables, imports, object properties, method calls)                                                                                                   | know what a router is                               |
-| `core/`      | `files.ts`: `makeFiles` (config + document → every file, pure); `match.ts`: `matchRouterFiles` (the file each router is in, pure); `index.ts`: `openapiToTrpc` (the Effect program: parse, build, merge, format, write)                                         | parse the command line                              |
-| `cli/`       | the `openapi-to-trpc` command on `effect/cli`                                                                                                                                                                                                                   | generator logic                                     |
+| Directory    | Owns                                                                                                                                                                                                                                                                                                             | Never does                                          |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `constants/` | what two layers would otherwise each spell out: `COMPONENT_NAMES`, `INPUT_EXTENSIONS`, `DEFAULT_CONFIG_FILE`                                                                                                                                                                                                     | import anything; hold what one module alone reads   |
+| `utils/`     | standalone string and list functions (`capitalize`, `words`, `toKebabCase`, `looseName`, `uniqueNames`, `applyEdits`, `skipTrivia`)                                                                                                                                                                              | import anything, share a constant, call one another |
+| `context/`   | `WriteOptions`: the `format` block of the config, provided for a run and read where a file is written                                                                                                                                                                                                            | import anything of the project                      |
+| `format/`    | `fmt`: generated TypeScript through oxfmt, the defaults of openapi-to-trpc and the `format` of the config over them; `FormatError`                                                                                                                                                                               | read the config or a service                        |
+| `file/`      | `mkdir`, `exists`, `isFile`, `readdir`, `readFile`, `writeFile` on the `FileSystem` service: a missing file or directory is an answer, and an identical write is skipped                                                                                                                                         | delete a file; import `node:fs`                     |
+| `openapi/`   | `parseOpenAPI`: a document through oas-truth, as an Effect; `OpenAPIError`                                                                                                                                                                                                                                       | generate anything                                   |
+| `helper/`    | `syntax.ts`: a TypeScript module parsed with oxc-parser, and what a caller reads off its tree (top-level variables, imports, object properties, method calls)                                                                                                                                                    | know what a router is                               |
+| `emit/`      | `emit`: formats code as the `WriteOptions` of the run ask and writes it, creating its directory                                                                                                                                                                                                                  | know what the code is                               |
+| `config/`    | the config schema, `defineConfig`, `parseConfig`, `readConfig`, `ConfigError`                                                                                                                                                                                                                                    | import anything but `constants`                     |
+| `generator/` | code builders: `components.ts` (every component kind, imports), `router.ts` (procedures, routers, `appRouter`, router types), `library.ts` (what each validator library needs on top of oas-truth), `client.ts` (the typed tRPC client) — string in, string out                                                  | touch the filesystem or run an Effect               |
+| `merge/`     | `mergeRouter`: a regenerated router merged into what the user already wrote                                                                                                                                                                                                                                      | know about OpenAPI                                  |
+| `core/`      | `files.ts`: `makeFiles` (config + document → every file, pure); `match.ts`: `matchRouterFiles` (the file each router is in, pure); `packages.ts`: `resolvePackageRoots` (the package each output is written into); `index.ts`: `openapiToTrpc` (the Effect program: parse, build, merge, write), `GenerateError` | parse the command line                              |
+| `cli/`       | the `openapi-to-trpc` command on `effect/cli`                                                                                                                                                                                                                                                                    | generator logic                                     |
 
 ### What comes from oas-truth
 
@@ -274,9 +288,20 @@ Effect-specific shapes are in the Effect rule.
   (`custom/identifier-case`). A name is at least two letters outside the conventional
   one-letter ones (`id-length`), and never a vague one such as `data`, `tmp` or `res`
   (`id-denylist`).
-- A condition is a boolean or an explicit comparison (`typescript/strict-boolean-expressions`;
-  an optional string may stand as one), and never a question the types already answer
-  (`typescript/no-unnecessary-condition`).
+- A condition is a boolean, and says which "nothing" it means
+  (`typescript/strict-boolean-expressions`): a value that may be missing is compared with
+  `undefined` or `null`, whichever its type holds, and a string that may be missing says
+  whether the empty one counts. It is never a question the types already answer
+  (`typescript/no-unnecessary-condition`). A value read from the document may be `null` where
+  the type says it is not (a key written with nothing after it): ask it with `typeof` or
+  `isRecord`.
+- A missing value stays missing: `value ?? ''` is reported (`custom/no-empty-string-fallback`).
+  Ask for it where it is read.
+- A private function that returns one short expression is written where it is used when it
+  is named in one place (`custom/no-single-use-wrapper`), and so is a private type of one short
+  line (`custom/no-single-use-type`). A comment above it that says why it has a name keeps it,
+  and so does a type guard or an Effect program. A module-level constant does not rename an
+  import (`custom/no-import-alias`).
 - `src` imports only a `dependency` of `package.json` (`custom/no-undeclared-dependency`), and a
   comment that names a Markdown file points at one that exists
   (`custom/no-dangling-doc-reference`).
@@ -340,7 +365,7 @@ Effect-specific shapes are in the Effect rule.
   is always built with template literals.
 - No leading-underscore identifiers, except Effect's `_tag`.
 - Do not hand-format. oxfmt (`vp fmt`, `pnpm fix`) owns layout and import order. The same style
-  (printWidth 100, single quotes, no semicolons) is duplicated in `emit` in `src/core/index.ts`,
+  (printWidth 100, single quotes, no semicolons) is duplicated in `fmt` in `src/format/index.ts`,
   because generated code is formatted at runtime; change both together.
 
 ### TSDoc
@@ -353,17 +378,16 @@ Effect-specific shapes are in the Effect rule.
 
 The CLI, the config and the core program are written on Effect v4 (see the CI rule for how the
 version moves). The shapes below are enforced by
-`packages/openapi-to-trpc/lint/custom.js` — hono-takibi's plugin, as is; each rule's message says
-what to write instead. `src/generator` and `src/merge` are plain functions and stay that way.
+`packages/openapi-to-trpc/lint/custom.js`, the plugin nakita628/hono-takibi, nakita628/takibi-hono
+and nakita628/wakusei share; each rule's message says what to write instead. `src/generator` and `src/merge` are plain functions and stay that way.
 
 ### One shape for an Effect program
 
 ```ts
 export function readThing(input: string) {
   return Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const text = yield* fs.readFileString(input)
-    if (text === '') return yield* new GenerateError({ message: `${input} is empty` })
+    const text = yield* readFile(input)
+    if (text === null) return yield* new GenerateError({ message: `${input} is not there` })
     return text
   })
 }
@@ -389,21 +413,26 @@ export function readThing(input: string) {
 
 - Failures are tagged errors: `ConfigError` (`src/config`) as `Schema.TaggedError` because it
   comes out of a schema decode, and carries `notFound` for a missing config file;
-  `GenerateError` (`src/core`) as `Data.TaggedError`. Filesystem failures stay the platform's
-  `PlatformError`.
+  `OpenAPIError` (`src/openapi`), `GenerateError` (`src/core`) and `FormatError` (`src/format`)
+  as `Data.TaggedError`. Filesystem failures stay the platform's `PlatformError`.
 - Every error carries a `message` written for the person who ran the command: what is wrong and,
   where possible, what to do. The CLI renders it as-is (`CliError.UserError`), and turns a
   config that is missing and was never asked for into the help (`CliError.ShowHelp`).
 - `src/generator` is pure and has no error channel: a construct it cannot translate throws an
   `Error` with the sentence to show, and `core` turns it into a `GenerateError` through
   `Effect.try`. No other code throws.
-- Absorb only the failure you mean: `Effect.catchTag('PlatformError', ...)` for "the file is not
-  there yet" (the router merge, the config lookup), not a blanket `orElse`.
+- Absorb only the failure you mean. `src/file` answers "the file is not there yet" by the
+  reason of the `PlatformError` (`error.reason._tag === 'NotFound'`): `readFile` with `null`,
+  `readdir` with no entry. Any other failure stays a failure, so a router file that is there
+  and cannot be read fails the run and is never overwritten.
 
 ### Services
 
-- The filesystem is `FileSystem.FileSystem`, provided once at the boundary:
-  `NodeServices.layer` in `src/index.ts`, and in the tests.
+- The filesystem is `FileSystem.FileSystem`, read in `src/file` and provided once at the
+  boundary: `NodeServices.layer` in `src/index.ts`, and in the tests.
+- What a run shares is a `Context.Reference` in `src/context`: `WriteOptions`, the `format`
+  block of the config, which `core` provides and `emit` reads. No other module imports
+  `Context` (`custom/no-effect-context`); a function takes what it needs as an argument.
 - The CLI prints through Effect's `Console`, never `console` (`no-console`); the tests replace
   `Console` with a recorder to read what the command printed.
 
@@ -413,9 +442,13 @@ export function readThing(input: string) {
   default as `Schema.withDecodingDefault`, an `annotate({ title, description, examples })`, and a
   check whose message names what is wrong. A rule across fields is a `Schema.makeFilter` on the
   struct that owns both fields.
+- A key the schema does not have is refused (`onExcessProperty: 'error'`): a misspelled field
+  would otherwise be dropped silently. A field that is taken out needs no schema of its own to
+  say so.
 - Keep `defineConfig`'s input type (`ConfigSchema.Encoded`) accurate: it is what users get
   completion and errors from while they type.
-- `effect/cli` owns parsing, `--help`, `--version` and completions. `<input>` is
+- `effect/cli` owns parsing, `--help`, `--version` and completions. The version is the
+  manifest's, imported by `src/cli/index.ts` and bundled in at build time. `<input>` is
   decoded through a schema (`Argument.withSchema`) and `--schema` through `Flag.Literals`, so a
   wrong value is reported by the parser, with the help.
 
@@ -639,11 +672,12 @@ reason beside it.
 
 `packages/openapi-to-trpc/lint/custom.js` is hono-takibi's plugin, less the rules that describe
 hono-takibi's own layers: the Effect program shape, function declarations, naming, declared
-dependencies, whole-value assertions, comments that name a document, the standalone functions
-of `utils` and the ban on `Context`. Two rules are this repository's own: `require-test-file`
-and `documented-export`. It is an oxlint JS plugin: untyped
-ESTree in, a default export out. A change to it is better made in hono-takibi first and copied
-here, so the two stay one standard. When a rule is added:
+dependencies, whole-value assertions, comments that name a document, short functions and types
+named in one place, empty-string fallbacks, the standalone functions of `utils` and `Context`
+kept to `src/context`. Two rules are this repository's own: `require-test-file` and
+`documented-export`. It is an oxlint JS plugin: untyped ESTree in, a default export out. A
+change to it is better made in hono-takibi first and copied here, as takibi-hono and wakusei
+copy it, so the four stay one standard. When a rule is added:
 
 - Report a message that tells the author what to write instead, in the voice of the existing
   rules — a sentence, not a rule name.
@@ -654,7 +688,7 @@ here, so the two stay one standard. When a rule is added:
 
 - Formatting options live **only** in the root `vite.config.ts` (`fmt`); every workspace
   inherits them. Do not add `fmt.ignorePatterns` there — they are inherited too. The same style
-  is duplicated in `emit` in `src/core/index.ts`, because generated code is formatted at
+  is duplicated in `fmt` in `src/format/index.ts`, because generated code is formatted at
   runtime; change both together.
 - `cspell.config.yaml`, `.textlintrc.yml` and `.markdownlint-cli2.jsonc` explain themselves in
   comments; the docs rule says how to live with them.

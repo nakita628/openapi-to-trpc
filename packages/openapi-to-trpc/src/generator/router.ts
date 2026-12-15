@@ -47,8 +47,8 @@ export function makeProcedures(
           )
         }
         const chain = [
-          input && `.input(${validator(input)})`,
-          output && `.output(${validator(output)})`,
+          input === undefined ? '' : `.input(${validator(input)})`,
+          output === undefined ? '' : `.output(${validator(output)})`,
           `.${method === 'get' ? 'query' : 'mutation'}(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`,
         ].join('')
         const name = `${method}${words(path).map(capitalize).join('')}`
@@ -178,8 +178,9 @@ export type RouterOutputs=inferRouterOutputs<typeof appRouter>`
  */
 function resolveParameters(openapi: OpenAPI, parameters: readonly (Parameter | Reference)[]) {
   const resolved = parameters.flatMap((p) => {
-    const param = p.$ref ? openapi.components?.parameters?.[schemaRefToName(p.$ref)] : p
-    return param && 'name' in param && (param.in === 'path' || param.in === 'query')
+    const param =
+      typeof p.$ref === 'string' ? openapi.components?.parameters?.[schemaRefToName(p.$ref)] : p
+    return param !== undefined && 'name' in param && (param.in === 'path' || param.in === 'query')
       ? [[`${param.in}:${param.name}`, param] as const]
       : []
   })
@@ -189,10 +190,10 @@ function resolveParameters(openapi: OpenAPI, parameters: readonly (Parameter | R
 /** The schema of the JSON request body of an operation, its `$ref` followed. */
 function bodySchema(openapi: OpenAPI, requestBody: RequestBody | Reference | undefined) {
   const body =
-    requestBody && '$ref' in requestBody && requestBody.$ref
+    requestBody !== undefined && '$ref' in requestBody && typeof requestBody.$ref === 'string'
       ? openapi.components?.requestBodies?.[schemaRefToName(requestBody.$ref)]
       : requestBody
-  return body && 'content' in body ? jsonSchema(body.content) : undefined
+  return body !== undefined && 'content' in body ? jsonSchema(body.content) : undefined
 }
 
 /**
@@ -205,7 +206,8 @@ function mergeBody(
   required: readonly string[],
   body: Schema,
 ): Schema {
-  const target = body.$ref ? openapi.components?.schemas?.[schemaRefToName(body.$ref)] : body
+  const target =
+    typeof body.$ref === 'string' ? openapi.components?.schemas?.[schemaRefToName(body.$ref)] : body
   if (target?.properties === undefined) {
     return { type: 'object', properties: { ...properties, body }, required: [...required, 'body'] }
   }
@@ -228,7 +230,7 @@ function makeInput(
 ): Schema | undefined {
   const params = resolveParameters(openapi, parameters)
   const properties = Object.fromEntries(
-    params.flatMap((p) => (p.schema ? [[p.name, p.schema]] : [])),
+    params.flatMap((p) => (isRecord(p.schema) ? [[p.name, p.schema]] : [])),
   )
   const required = params.filter((p) => p.in === 'path' || p.required === true).map((p) => p.name)
   const body = bodySchema(openapi, requestBody)
@@ -242,7 +244,7 @@ function makeOutput(openapi: OpenAPI, responses: Operation['responses']) {
     .filter(([status]) => /^2(?:\d\d|XX)$/u.test(status))
     .map(([, response]) =>
       jsonSchema(
-        response.$ref
+        typeof response.$ref === 'string'
           ? openapi.components?.responses?.[schemaRefToName(response.$ref)]?.content
           : response.content,
       ),
@@ -256,7 +258,9 @@ function makeOutput(openapi: OpenAPI, responses: Operation['responses']) {
  */
 function jsonSchema(content: RequestBody['content']): Schema | undefined {
   const media = Object.entries(content ?? {}).find(([type]) => /\bjson\b/u.test(type))?.[1]
-  return media && 'schema' in media && isRecord(media.schema) ? media.schema : undefined
+  return media !== undefined && 'schema' in media && isRecord(media.schema)
+    ? media.schema
+    : undefined
 }
 
 /** `users` for `/users/{id}`, `userProfiles` for `/user-profiles`, `root` for `/` or `/{id}`. */

@@ -92,8 +92,8 @@ export function makeFiles(
   const routesDir = path.resolve(config.output)
   const appRouter = { name: 'output', output: path.join(routesDir, 'index.ts'), package: undefined }
   const procedures = makeProcedures(openapi, context)
-  const typeFile = config.type && path.resolve(config.type.output)
-  const clientFile = config.client && path.resolve(config.client.output)
+  const typeFile = config.type === undefined ? undefined : path.resolve(config.type.output)
+  const clientFile = config.client === undefined ? undefined : path.resolve(config.client.output)
   // What the generator rewrites wholesale is no router file, wherever it is written.
   const reserved = reservedNames(routesDir, [
     appRouter.output,
@@ -118,10 +118,13 @@ export function makeFiles(
  */
 function makeSchemasImport(targets: readonly Target[], importOf: ImportOf): SchemasImport {
   const schemas = targets.find((target) => target.kinds.includes('schemas'))
-  const schemasModule = schemas && {
-    ...schemas,
-    output: schemas.split ? path.join(schemas.output, 'index.ts') : schemas.output,
-  }
+  const schemasModule =
+    schemas === undefined
+      ? undefined
+      : {
+          ...schemas,
+          output: schemas.split ? path.join(schemas.output, 'index.ts') : schemas.output,
+        }
   return (from, file) => () =>
     schemasModule === undefined ? '.' : importOf(from, file, schemasModule)
 }

@@ -1,50 +1,51 @@
 import path from 'node:path'
 
-import { Data, Effect, FileSystem } from 'effect'
-import type { PlatformError } from 'effect'
-import { parseOpenAPI } from 'oas-truth'
-import { format } from 'oxfmt'
-import type { FormatConfig } from 'oxfmt'
+import { Data, Effect } from 'effect'
+import type { FileSystem, PlatformError } from 'effect'
 
 import type { Config } from '../config/index.js'
+import { WriteOptions } from '../context/index.js'
+import { emit } from '../emit/index.js'
+import { isFile, readdir, readFile } from '../file/index.js'
+import type { FormatError } from '../format/index.js'
 import { mergeRouter } from '../merge/index.js'
-import { makeFiles, makeTargets } from './files.js'
-import type { GeneratedFile, PackageRoot } from './files.js'
+import { parseOpenAPI } from '../openapi/index.js'
+import type { OpenAPIError } from '../openapi/index.js'
+import { makeFiles } from './files.js'
+import type { GeneratedFile } from './files.js'
+import { resolvePackageRoots } from './packages.js'
 
-/** Parsing the document, generating from it or formatting the result failed. */
+/** The document holds what the generators cannot write: the message says what, and where. */
 export class GenerateError extends Data.TaggedError('GenerateError')<{
   readonly message: string
 }> {}
 
-function toGenerateError(error: unknown) {
-  return new GenerateError({ message: error instanceof Error ? error.message : String(error) })
-}
-
 /**
- * Parses `config.input`, generates every file and writes them concurrently through the
- * `FileSystem` the caller provides. Router files are merged into what is already there.
+ * Parses `config.input`, generates every file and writes them one at a time, stopping at the
+ * first failure, formatted with the `format` block of the config. Router files are merged into
+ * what is already there. The `FileSystem` everything writes through comes from the caller's
+ * environment.
  */
 export function openapiToTrpc(
   config: Config,
-): Effect.Effect<string, GenerateError | PlatformError.PlatformError, FileSystem.FileSystem> {
+): Effect.Effect<
+  string,
+  OpenAPIError | GenerateError | FormatError | PlatformError.PlatformError,
+  FileSystem.FileSystem
+> {
   return Effect.gen(function* () {
-    const parsed = yield* Effect.tryPromise({
-      try: () => parseOpenAPI(config.input),
-      catch: toGenerateError,
-    })
-    if (!parsed.ok) return yield* new GenerateError({ message: parsed.error })
-    const packageRoot = yield* packageRoots(config)
-    const existing = yield* routerDirectory(config)
+    const openapi = yield* parseOpenAPI(config.input)
+    const packageRoot = yield* resolvePackageRoots(config)
+    const existing = yield* readRouterFiles(path.resolve(config.output))
+    // The generators are plain functions: what they cannot write, they throw a sentence about.
     const files = yield* Effect.try({
-      try: () => makeFiles(parsed.value, config, packageRoot, existing),
-      catch: toGenerateError,
+      try: () => makeFiles(openapi, config, packageRoot, existing),
+      catch: (cause) =>
+        new GenerateError({ message: cause instanceof Error ? cause.message : String(cause) }),
     })
-    yield* Effect.all(
-      files.map((file) => emit(file, config.format)),
-      { concurrency: 'unbounded' },
-    )
+    yield* Effect.forEach(files, writeFile, { discard: true })
     return `openapi-to-trpc: ${config.input} (${config.schema})`
-  })
+  }).pipe(Effect.provideService(WriteOptions, { format: config.format ?? {} }))
 }
 
 /**
@@ -52,27 +53,24 @@ export function openapiToTrpc(
  * yet. A directory that is there and cannot be listed fails the run: taken for empty, every
  * router would be written to a new file.
  */
-function routerDirectory(config: Config) {
+function readRouterFiles(directory: string) {
   return Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const directory = path.resolve(config.output)
-    const found = yield* fs
-      .exists(directory)
-      .pipe(Effect.catchTag('PlatformError', () => Effect.succeed(false)))
-    if (!found) return new Map<string, string>()
-    const entries = yield* fs.readDirectory(directory)
-    const names = entries.filter(isRouterFileName).toSorted()
+    const entries = yield* readdir(directory)
     // A directory named `x.ts` is no router file; a file that cannot be read fails the run.
-    const stats = yield* Effect.forEach(names, (name) => fs.stat(path.join(directory, name)), {
-      concurrency: 'unbounded',
-    })
-    const files = names.filter((_, index) => stats[index]?.type === 'File')
-    const codes = yield* Effect.forEach(
-      files,
-      (name) => fs.readFileString(path.join(directory, name)),
+    const candidates = yield* Effect.forEach(
+      entries.filter(isRouterFileName).toSorted(),
+      (name) => Effect.map(isFile(path.join(directory, name)), (found) => ({ name, found })),
       { concurrency: 'unbounded' },
     )
-    return new Map(files.map((name, index) => [name, codes[index] ?? ''] as const))
+    const files = yield* Effect.forEach(
+      candidates.filter((candidate) => candidate.found),
+      ({ name }) => Effect.map(readFile(path.join(directory, name)), (code) => ({ name, code })),
+      { concurrency: 'unbounded' },
+    )
+    // A file that went away between the listing and the read is not there.
+    return new Map(
+      files.flatMap(({ name, code }) => (code === null ? [] : [[name, code] as const])),
+    )
   })
 }
 
@@ -82,78 +80,16 @@ function isRouterFileName(entry: string) {
 }
 
 /**
- * The package each generated file is written into, as `makeFiles` wants it: a file imports
- * another one of its package relatively, and one of another package by that one's `package`.
- * A package is what the nearest `package.json` above an output delimits.
+ * Writes one file. A router file is first merged into what is already there, so the
+ * hand-written parts of it survive; one that cannot be read fails the run rather than being
+ * overwritten.
  */
-function packageRoots(config: Config) {
+function writeFile(file: GeneratedFile) {
   return Effect.gen(function* () {
-    const directories = outputDirectories(config)
-    const roots = yield* Effect.forEach(directories, packageRootOf)
-    const known = new Map(directories.map((dir, index) => [dir, roots[index]]))
-    const packageRoot: PackageRoot = (file) => known.get(path.dirname(path.resolve(file)))
-    return packageRoot
-  })
-}
-
-/** The directory of the nearest `package.json` at or above `directory`. */
-function packageRootOf(directory: string) {
-  return Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const directories: string[] = []
-    for (let dir = directory; ; dir = path.dirname(dir)) {
-      directories.push(dir)
-      if (path.dirname(dir) === dir) break
-    }
-    // A directory that is not there yet holds no package.json.
-    const found = yield* Effect.forEach(directories, (dir) =>
-      fs
-        .exists(path.join(dir, 'package.json'))
-        .pipe(Effect.catchTag('PlatformError', () => Effect.succeed(false))),
-    )
-    return directories.find((_, index) => found[index])
-  })
-}
-
-/** Every directory a generated file is written into: a split target is a directory of its own. */
-function outputDirectories(config: Config) {
-  return [
-    ...new Set([
-      path.resolve(config.output),
-      ...makeTargets(config).map((target) =>
-        target.split ? target.output : path.dirname(target.output),
-      ),
-      ...[config.type?.output, config.client?.output].flatMap((output) =>
-        output === undefined ? [] : [path.dirname(path.resolve(output))],
-      ),
-    ]),
-  ]
-}
-
-/** Merge (router files), format and write one file. */
-function emit(file: GeneratedFile, options: FormatConfig | undefined) {
-  return Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const existing = file.merge
-      ? yield* fs
-          .readFileString(file.path)
-          .pipe(Effect.catchTag('PlatformError', () => Effect.succeed(undefined)))
-      : undefined
+    if (file.merge === undefined) return yield* emit(file.code, file.path)
+    const existing = yield* readFile(file.path)
     const code =
-      existing === undefined
-        ? file.code
-        : mergeRouter(existing, file.code, file.merge?.components ?? [])
-    const formatted = yield* Effect.tryPromise({
-      try: () =>
-        format(file.path, code, { printWidth: 100, singleQuote: true, semi: false, ...options }),
-      catch: toGenerateError,
-    })
-    if (formatted.errors.length > 0) {
-      return yield* new GenerateError({
-        message: formatted.errors.map((error) => `${file.path}: ${error.message}`).join('\n'),
-      })
-    }
-    yield* fs.makeDirectory(path.dirname(file.path), { recursive: true })
-    return yield* fs.writeFileString(file.path, formatted.code)
+      existing === null ? file.code : mergeRouter(existing, file.code, file.merge.components)
+    return yield* emit(code, file.path)
   })
 }

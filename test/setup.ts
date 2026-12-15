@@ -94,7 +94,9 @@ export function generate(
         ]),
       ),
       type: { output: path.join(root, 'types.ts') },
-      ...(client && { client: { ...client, output: path.join(root, 'client.ts') } }),
+      ...(client === undefined
+        ? {}
+        : { client: { ...client, output: path.join(root, 'client.ts') } }),
     })
     return yield* openapiToTrpc(config)
   })

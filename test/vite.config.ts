@@ -170,14 +170,17 @@ export default defineConfig({
       'custom/no-dangling-doc-reference': 'error',
       // Purpose: catch a condition that is always true, which hides the assertion behind it.
       //          `any` stays allowed as a condition, as `any` is allowed here.
+      //          A value that may be missing is compared with `undefined` or `null`, as in
+      //          packages/openapi-to-trpc.
       // NG:      if (result) expect(result.data).toBe('x')   // a safeParse result is an object
       // OK:      if (result.success) expect(result.data).toBe('x')
       'typescript/strict-boolean-expressions': [
         'error',
         {
           allowAny: true,
-          allowNullableBoolean: true,
-          allowNullableString: true,
+          allowNullableBoolean: false,
+          allowNullableString: false,
+          allowNullableObject: false,
           allowNumber: false,
         },
       ],

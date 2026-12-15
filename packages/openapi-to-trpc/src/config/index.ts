@@ -90,12 +90,6 @@ function makeComponentFields() {
     split: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))).annotate({
       description: 'Write one file per entry into `output` rather than a single file.',
     }),
-    import: Schema.optionalKey(
-      Schema.Never.annotate({
-        message:
-          'import is not taken: a generated file imports another one relatively, under pathAlias inside the directory that holds the router directory, or by package from another package.',
-      }),
-    ),
     package: Schema.optionalKey(PackageNameSchema),
   }
 }
@@ -411,8 +405,8 @@ const ConfigSchema = Schema.Struct({
   ),
 })
   .check(
-    // Two outputs aimed at one path is silent data loss, not a merge: every file is written
-    // concurrently, so whichever finishes last survives. A component directory that is not
+    // Two outputs aimed at one path is silent data loss, not a merge: the file written last
+    // survives. A component directory that is not
     // split is compared as its `index.ts`, and `./a.ts` and `a.ts` are the same path. The
     // router directory claims its index.ts, where the `appRouter` goes. The
     // filter takes no `message` annotation: since effect 4.0.6 one replaces the sentence
@@ -477,8 +471,9 @@ export class ConfigError extends Schema.TaggedError<ConfigError>()('ConfigError'
   notFound: Schema.optionalKey(Schema.Boolean),
 }) {}
 
-// Built once and reused at the edge, rather than rebuilt per call.
-const decodeConfig = Schema.decodeUnknownEffect(ConfigSchema)
+// Built once and reused at the edge rather than per call. Unknown keys are rejected: a
+// misspelled field would otherwise be dropped silently and what it asks for never written.
+const decodeConfig = Schema.decodeUnknownEffect(ConfigSchema, { onExcessProperty: 'error' })
 const formatIssue = SchemaIssue.makeFormatterStandardSchemaV1()
 
 /**
@@ -490,11 +485,12 @@ export function parseConfig(config: unknown): Effect.Effect<Config, ConfigError>
   return decodeConfig(config).pipe(
     Effect.mapError((error) => {
       const [issue] = formatIssue(error.issue).issues
-      const path = (issue?.path ?? [])
+      if (issue === undefined) return new ConfigError({ message: 'Invalid config' })
+      const path = (issue.path ?? [])
         .map((segment) => String(typeof segment === 'object' ? segment.key : segment))
         .join('.')
       const prefix = path === '' ? '' : `${path}: `
-      return new ConfigError({ message: `Invalid config: ${prefix}${issue?.message ?? ''}` })
+      return new ConfigError({ message: `Invalid config: ${prefix}${issue.message}` })
     }),
   )
 }
