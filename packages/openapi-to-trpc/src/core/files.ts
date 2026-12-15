@@ -91,24 +91,34 @@ export function makeFiles(
   )
   const routesDir = path.resolve(config.output)
   const appRouter = { name: 'output', output: path.join(routesDir, 'index.ts'), package: undefined }
+  // The router types module and the client module, when the config asks for them: none or one.
+  const typeFiles = config.type === undefined ? [] : [path.resolve(config.type.output)]
+  const clients = config.client === undefined ? [] : [config.client]
+  const extras = [
+    ...typeFiles.map((file) => ({
+      path: file,
+      code: makeRouterTypes(importOf('type', file, appRouter, true)),
+    })),
+    ...clients.map((client) => {
+      const file = path.resolve(client.output)
+      const router = client.import ?? importOf('client', file, appRouter, true)
+      return { path: file, code: makeClient(router, client.baseUrl, client.credentials) }
+    }),
+  ]
+  // What the generator rewrites wholesale is no router file: the names, without `.ts`, of the
+  // files it writes into the router directory.
+  const reserved = new Set(
+    [appRouter.output, ...[...componentFiles, ...extras].map((file) => file.path)]
+      .filter((file) => path.dirname(file) === routesDir)
+      .map((file) => path.basename(file, '.ts')),
+  )
   const procedures = makeProcedures(openapi, context)
-  const typeFile = config.type === undefined ? undefined : path.resolve(config.type.output)
-  const clientFile = config.client === undefined ? undefined : path.resolve(config.client.output)
-  // What the generator rewrites wholesale is no router file, wherever it is written.
-  const reserved = reservedNames(routesDir, [
-    appRouter.output,
-    typeFile,
-    clientFile,
-    ...componentFiles.map((file) => file.path),
-  ])
   const routers = assignRouterFiles(procedures, config.fileNameCase, existing, reserved)
-  const routerFiles = routers.map((router) => makeRouterFile(router, routesDir, context, toSchemas))
   return [
     ...componentFiles,
-    ...routerFiles,
+    ...routers.map((router) => makeRouterFile(router, routesDir, context, toSchemas)),
     { path: appRouter.output, code: makeAppRouter(routers) },
-    ...makeTypeFiles(typeFile, importOf, appRouter),
-    ...makeClientFiles(config.client, clientFile, importOf, appRouter),
+    ...extras,
   ]
 }
 
@@ -127,15 +137,6 @@ function makeSchemasImport(targets: readonly Target[], importOf: ImportOf): Sche
         }
   return (from, file) => () =>
     schemasModule === undefined ? '.' : importOf(from, file, schemasModule)
-}
-
-/** The names, without `.ts`, of the `files` that are written into the router directory. */
-function reservedNames(routesDir: string, files: readonly (string | undefined)[]) {
-  return new Set(
-    files.flatMap((file) =>
-      file !== undefined && path.dirname(file) === routesDir ? [path.basename(file, '.ts')] : [],
-    ),
-  )
 }
 
 /** Each router with its procedures and the file it is in (see `matchRouterFiles`). */
@@ -175,28 +176,6 @@ function makeRouterFile(
     "import {initTRPC,TRPCError} from '@trpc/server'",
   ])
   return { path: file, code, merge: { components: [from()] } }
-}
-
-/** The router types module, when the config asks for one. */
-function makeTypeFiles(
-  typeFile: string | undefined,
-  importOf: ImportOf,
-  appRouter: ImportTarget,
-): readonly GeneratedFile[] {
-  if (typeFile === undefined) return []
-  return [{ path: typeFile, code: makeRouterTypes(importOf('type', typeFile, appRouter, true)) }]
-}
-
-/** The client module, when the config asks for one. */
-function makeClientFiles(
-  client: Config['client'],
-  clientFile: string | undefined,
-  importOf: ImportOf,
-  appRouter: ImportTarget,
-): readonly GeneratedFile[] {
-  if (client === undefined || clientFile === undefined) return []
-  const router = client.import ?? importOf('client', clientFile, appRouter, true)
-  return [{ path: clientFile, code: makeClient(router, client.baseUrl, client.credentials) }]
 }
 
 /** One file per target, or for a split target one file per entry plus an index.ts barrel. */

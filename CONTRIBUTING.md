@@ -305,11 +305,12 @@ Effect-specific shapes are in the Effect rule.
   `isRecord`.
 - A missing value stays missing: `value ?? ''` is reported (`custom/no-empty-string-fallback`).
   Ask for it where it is read.
-- A private function that returns one short expression is written where it is used when it
-  is named in one place (`custom/no-single-use-wrapper`), and so is a private type of one short
-  line (`custom/no-single-use-type`). A comment above it that says why it has a name keeps it,
-  and so does a type guard or an Effect program. A module-level constant does not rename an
-  import (`custom/no-import-alias`).
+- Write it inline. A private function whose body is three lines or fewer is written where it
+  is used when it is named in one place (`custom/no-single-use-wrapper`), and so is a private
+  type of one short line (`custom/no-single-use-type`); what its comment said goes above the
+  expression. A type guard and an Effect program keep their names. A private function that
+  takes nothing is a const (`custom/no-constant-function`). A module-level constant does
+  not rename an import (`custom/no-import-alias`).
 - `src` imports only a `dependency` of `package.json` (`custom/no-undeclared-dependency`), and a
   comment that names a Markdown file points at one that exists
   (`custom/no-dangling-doc-reference`).

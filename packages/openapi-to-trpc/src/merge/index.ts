@@ -212,16 +212,6 @@ function commaEnd({ source }: Router, property: Node) {
   return source.code.charAt(next) === ',' ? next + 1 : undefined
 }
 
-/**
- * Where the trivia before `property` begins: the end of the comma before it, or of the brace
- * that opens the object, so that removing the property takes its comments with it.
- */
-function fullStart(router: Router, property: ObjectExpression['properties'][number]) {
-  const previous = router.object.properties[router.object.properties.indexOf(property) - 1]
-  const opened = router.object.start + 1
-  return previous === undefined ? opened : (commaEnd(router, previous) ?? opened)
-}
-
 function mergeProcedures(prev: Router, next: Router): readonly Edit[] {
   const generated = new Map(findProcedures(next).map((procedure) => [procedure.name, procedure]))
   const procedures = findProcedures(prev)
@@ -242,11 +232,17 @@ function mergeProcedures(prev: Router, next: Router): readonly Edit[] {
   const separator = last !== undefined && commaEnd(prev, last) === undefined ? ',' : ''
   const close = prev.object.end - 1
   return [
-    ...Array.from(removed, (property) => ({
-      start: fullStart(prev, property),
-      end: commaEnd(prev, property) ?? property.end,
-      text: '',
-    })),
+    ...Array.from(removed, (property) => {
+      // Removed from where the trivia before it begins — the end of the comma before it, or of
+      // the brace that opens the object — so that its comments go with it.
+      const previous = prev.object.properties[prev.object.properties.indexOf(property) - 1]
+      const opened = prev.object.start + 1
+      return {
+        start: previous === undefined ? opened : (commaEnd(prev, previous) ?? opened),
+        end: commaEnd(prev, property) ?? property.end,
+        text: '',
+      }
+    }),
     ...procedures.flatMap((procedure) => {
       const update = generated.get(procedure.name)
       return update === undefined ? [] : updateContract(procedure, update)

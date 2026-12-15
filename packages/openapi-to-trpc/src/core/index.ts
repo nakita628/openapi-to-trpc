@@ -56,9 +56,12 @@ export function openapiToTrpc(
 function readRouterFiles(directory: string) {
   return Effect.gen(function* () {
     const entries = yield* readdir(directory)
-    // A directory named `x.ts` is no router file; a file that cannot be read fails the run.
+    // No declaration file and no test is a router file, and neither is a directory named
+    // `x.ts`; a file that cannot be read fails the run.
     const candidates = yield* Effect.forEach(
-      entries.filter(isRouterFileName).toSorted(),
+      entries
+        .filter((entry) => entry.endsWith('.ts') && !/\.(?:d|test|spec)\.ts$/u.test(entry))
+        .toSorted(),
       (name) => Effect.map(isFile(path.join(directory, name)), (found) => ({ name, found })),
       { concurrency: 'unbounded' },
     )
@@ -72,11 +75,6 @@ function readRouterFiles(directory: string) {
       files.flatMap(({ name, code }) => (code === null ? [] : [[name, code] as const])),
     )
   })
-}
-
-/** Whether a file of the router directory can be a router file: no declaration file, no test. */
-function isRouterFileName(entry: string) {
-  return entry.endsWith('.ts') && !/\.(?:d|test|spec)\.ts$/u.test(entry)
 }
 
 /**

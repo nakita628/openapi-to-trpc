@@ -13,11 +13,14 @@
 //   custom/function-declaration a module-level function is a `function` declaration, not an
 //                              anonymous function bound to a const (an annotated const keeps its
 //                              contextual type and is allowed)
-//   custom/no-single-use-wrapper a private module-level function that returns one short
-//                              expression and is named in one place is written where it is used. A comment
-//                              above it, a type guard and an Effect program each keep it
+//   custom/no-single-use-wrapper a private module-level function whose body is three lines
+//                              or fewer and that is named in one place is written where it is
+//                              used. A type guard and an Effect program each keep their name; a
+//                              comment does not
 //   custom/no-single-use-type  a private type alias of one short line that is named in one place is
-//                              written where it is used; a comment above it keeps it
+//                              written where it is used
+//   custom/no-constant-function a private module-level function that takes nothing is a
+//                              value: a const, or the expression where it is used
 //   custom/no-import-alias     a module-level constant does not rename an import
 //                              (`const layer = NodeFileSystem.layer`): the import is named
 //                              where it is used
@@ -160,12 +163,6 @@ function searchDirectoriesOf(filename) {
   }
 }
 
-/** The package a bare specifier names: `@scope/name/sub` is `@scope/name`, `name/sub` is `name`. */
-function packageOf(specifier) {
-  const segments = specifier.split('/')
-  return specifier.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]
-}
-
 /** Every identifier a binding pattern declares. */
 function bindingsOf(pattern) {
   if (!pattern) return []
@@ -286,21 +283,19 @@ function isShort({ start, end }) {
 }
 
 /**
- * Whether a top-level statement is a private function that only returns one short expression.
- * A type guard narrows only as a function, an Effect program is a named function by
- * `effect-gen-return`, and a comment above the function says why it has a name.
+ * Whether a top-level statement is a private function whose body, down to the value it returns,
+ * is short. A type guard narrows only as a function, and an Effect program is a named function
+ * by `effect-gen-return`.
  */
-function isShortWrapper(statement, sourceCode) {
+function isShortWrapper(statement) {
   if (statement.type !== 'FunctionDeclaration' || !statement.id) return false
-  const [only] = statement.body.body
-  if (statement.body.body.length !== 1 || only.type !== 'ReturnStatement' || !only.argument) {
-    return false
-  }
-  if (!isShort(only.argument.loc)) return false
+  const { body } = statement.body
+  const last = body.at(-1)
+  if (last?.type !== 'ReturnStatement' || !last.argument) return false
+  if (!isShort({ start: body[0].loc.start, end: last.loc.end })) return false
   if (statement.returnType?.typeAnnotation?.type === 'TSTypePredicate') return false
-  const source = pipeSource(only.argument)
-  if (source.type === 'CallExpression' && effectMember(source.callee) === 'gen') return false
-  return sourceCode.getCommentsBefore(statement).length === 0
+  const source = pipeSource(last.argument)
+  return !(source.type === 'CallExpression' && effectMember(source.callee) === 'gen')
 }
 
 // The import a member chain starts from: `NodeFileSystem.layer` is `NodeFileSystem`.
@@ -580,22 +575,25 @@ const plugin = {
         }
       },
     },
-    // Purpose: keep a step that is one short expression where it is used. A private function
-    //          that returns three lines or fewer and is named in one place gives the reader a
-    //          jump and nothing else.
-    //          A comment above it says why it has a name, a type guard narrows only as a
-    //          function, and an Effect program is a named function by `effect-gen-return`.
+    // Purpose: keep a short step where it is used. A private function whose body is three
+    //          lines or fewer and that is named in one place gives the reader a jump and
+    //          nothing else, whether it is one expression or a statement and a return. What a
+    //          comment above it said is said above the expression. A type guard narrows only as
+    //          a function, and an Effect program is a named function by `effect-gen-return`.
     // NG:      function makeFullPath(base: string, path: string) { return `${base}${path}` }
     //          const fullPath = makeFullPath(options.basePath, samplePath)
-    // OK:      const fullPath = `${options.basePath}${samplePath}`
-    // OK:      /** Headers curl sets by itself. */
+    // NG:      /** Headers curl sets by itself. */
     //          function isReservedHeader(name: string) { return RESERVED.includes(name) }
+    //          headers.filter(isReservedHeader)
+    // OK:      const fullPath = `${options.basePath}${samplePath}`
+    // OK:      // Headers curl sets by itself.
+    //          headers.filter((name) => RESERVED.includes(name))
     // OK:      function isParameter(value: unknown): value is Parameter { return isRecord(value) }
     // OK:      function load(path: string) { return Effect.gen(function* () { ... }) }
     'no-single-use-wrapper': {
       meta: {
         docs: {
-          description: 'a short one-expression private function used once is written inline',
+          description: 'a short private function used once is written inline',
         },
       },
       create(context) {
@@ -605,7 +603,7 @@ const plugin = {
         return {
           Program(node) {
             for (const statement of node.body) {
-              if (isShortWrapper(statement, context.sourceCode)) {
+              if (isShortWrapper(statement)) {
                 wrappers.set(statement.id.name, statement.id)
               }
             }
@@ -619,7 +617,7 @@ const plugin = {
               if (uses.get(name) === 1) {
                 context.report({
                   node: id,
-                  message: `\`${name}\` is one short expression and is used in one place: write the expression there. If the name says something the expression does not, say it in a comment above the function and it stays.`,
+                  message: `\`${name}\` is short and is used in one place: write it there. What the name or its comment says goes in a comment above the expression.`,
                 })
               }
             }
@@ -629,12 +627,10 @@ const plugin = {
     },
     // Purpose: keep a type that is one short line where it is used, as `no-single-use-wrapper`
     //          keeps an expression. A private alias named in one place gives the reader a
-    //          jump and nothing else. A comment above it says why it has a name, and it stays.
+    //          jump and nothing else, with or without a comment above it.
     // NG:      type Style = { readonly fullySpecified: boolean }
     //          function writeFile(path: string, style: Style) { ... }
     // OK:      function writeFile(path: string, style: { readonly fullySpecified: boolean }) { ... }
-    // OK:      /** The alias a `#` `pathAlias` stands for. */
-    //          type Alias = { readonly prefix: string; readonly directory: string }
     'no-single-use-type': {
       meta: { docs: { description: 'a short private type used once is written inline' } },
       create(context) {
@@ -647,8 +643,7 @@ const plugin = {
               (statement) =>
                 statement.type === 'TSTypeAliasDeclaration' &&
                 !statement.typeParameters &&
-                isShort(statement.typeAnnotation.loc) &&
-                context.sourceCode.getCommentsBefore(statement).length === 0,
+                isShort(statement.typeAnnotation.loc),
             )
             for (const statement of short) aliases.set(statement.id.name, statement.id)
           },
@@ -662,9 +657,41 @@ const plugin = {
               if (uses.get(name) === 1) {
                 context.report({
                   node: id,
-                  message: `\`${name}\` is one short type and is used in one place: write the type there. If the name says something the type does not, say it in a comment above the alias and it stays.`,
+                  message: `\`${name}\` is one short type and is used in one place: write the type there.`,
                 })
               }
+            }
+          },
+        }
+      },
+    },
+    // Purpose: keep a value a value. A private function that takes nothing returns the same
+    //          thing every time it is called: it is a const, or the expression where it is used.
+    //          An Effect program is a named function by `effect-gen-return`.
+    // NG:      function makeSplitFilter() { return Schema.makeFilter(...) }
+    //          Schema.Struct(fields).check(makeSplitFilter())
+    // OK:      const splitFilter = Schema.makeFilter(...)
+    // OK:      function load() { return Effect.gen(function* () { ... }) }
+    'no-constant-function': {
+      meta: { docs: { description: 'a private function that takes nothing is a const' } },
+      create(context) {
+        if (isTestPath(filenameOf(context))) return {}
+        return {
+          Program(node) {
+            const constants = node.body.filter((statement) => {
+              if (statement.type !== 'FunctionDeclaration' || statement.params.length > 0) {
+                return false
+              }
+              const last = statement.body.body.at(-1)
+              if (last?.type !== 'ReturnStatement' || !last.argument) return true
+              const source = pipeSource(last.argument)
+              return !(source.type === 'CallExpression' && effectMember(source.callee) === 'gen')
+            })
+            for (const statement of constants) {
+              context.report({
+                node: statement.id,
+                message: `\`${statement.id.name}\` takes nothing, so it is a value: declare it as a const, or write the expression where it is used.`,
+              })
             }
           },
         }
@@ -825,7 +852,9 @@ const plugin = {
         function check(source) {
           if (source?.type !== 'Literal' || typeof source.value !== 'string') return
           if (['.', '/', 'node:'].some((prefix) => source.value.startsWith(prefix))) return
-          const name = packageOf(source.value)
+          // The package a bare specifier names: `@scope/name/sub` is `@scope/name`.
+          const segments = source.value.split('/')
+          const name = source.value.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]
           if (DECLARED.has(name)) return
           context.report({
             node: source,

@@ -1,12 +1,6 @@
 import { declaredNames } from '../merge/index.js'
 import { looseName } from '../utils/index.js'
 
-/** The routers of `routers` a router file declares: `users` for `const usersRouter = …`. */
-function declaredRouters(code: string, routers: ReadonlySet<string>) {
-  const declared = new Set(declaredNames(code))
-  return [...routers].filter((router) => declared.has(`${router}Router`))
-}
-
 /**
  * The file of each router, without `.ts`. `names` is the expected name of each router,
  * `existing` the code of the files of the router directory by name, and `reserved` the names
@@ -29,8 +23,12 @@ export function matchRouterFiles(
   reserved: ReadonlySet<string>,
 ): ReadonlyMap<string, string> {
   const routers = new Set(names.keys())
+  // The routers each file declares: `users` for `const usersRouter = …`.
   const declared = new Map(
-    Array.from(existing, ([file, code]) => [file, declaredRouters(code, routers)] as const),
+    Array.from(existing, ([file, code]) => {
+      const consts = new Set(declaredNames(code))
+      return [file, [...routers].filter((router) => consts.has(`${router}Router`))] as const
+    }),
   )
   const expected = new Set(names.values())
   // Every router first takes the holder named as expected, then every router one named

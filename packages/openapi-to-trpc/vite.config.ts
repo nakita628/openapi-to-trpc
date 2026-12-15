@@ -135,28 +135,36 @@ export default defineConfig({
       'custom/effect-promise-import': 'error',
       'custom/no-effect-context': 'error',
       'custom/function-declaration': 'error',
-      // Purpose: keep a step that is one short expression where it is used. A private function
-      //          that returns three lines or fewer and is named in one place gives the reader a
-      //          jump and nothing else.
-      //          A comment above it says why it has a name, a type guard narrows only as a
-      //          function, and an Effect program is a named function by `effect-gen-return`.
+      // Purpose: keep a short step where it is used. A private function whose body is three
+      //          lines or fewer and that is named in one place gives the reader a jump and
+      //          nothing else, whether it is one expression or a statement and a return. What a
+      //          comment above it said is said above the expression. A type guard narrows only as
+      //          a function, and an Effect program is a named function by `effect-gen-return`.
       // NG:      function localRouterName(router: string) { return `${router}Router` }
       //          const local = localRouterName(router)
-      // OK:      const local = `${router}Router`
-      // OK:      /** Whether a file of the router directory can be a router file. */
+      // NG:      /** Whether a file of the router directory can be a router file. */
       //          function isRouterFileName(entry: string) { return entry.endsWith('.ts') }
+      //          entries.filter(isRouterFileName)
+      // OK:      const local = `${router}Router`
+      // OK:      // No declaration file and no test is a router file.
+      //          entries.filter((entry) => entry.endsWith('.ts'))
       // OK:      function isPath(key: string): key is `/${string}` { return key.startsWith('/') }
       // OK:      function load(path: string) { return Effect.gen(function* () { ... }) }
       'custom/no-single-use-wrapper': 'error',
       // Purpose: keep a type that is one short line where it is used, as `no-single-use-wrapper`
       //          keeps an expression. A private alias named in one place gives the reader a
-      //          jump and nothing else. A comment above it says why it has a name.
+      //          jump and nothing else, with or without a comment above it.
       // NG:      type Edit = { readonly start: number; readonly end: number }
       //          function apply(edits: readonly Edit[]) { ... }
       // OK:      function apply(edits: readonly { readonly start: number; readonly end: number }[]) { ... }
-      // OK:      /** The object literal passed to `t.router(...)`, and the file it is in. */
-      //          type Router = { readonly source: Source; readonly object: ObjectExpression }
       'custom/no-single-use-type': 'error',
+      // Purpose: keep a value a value. A private function that takes nothing returns the same
+      //          thing every time it is called: it is a const, or the expression where it is used.
+      //          An Effect program is a named function by `effect-gen-return`.
+      // NG:      function makeSplitFilter() { return Schema.makeFilter(...) }
+      //          Schema.Struct(fields).check(makeSplitFilter())
+      // OK:      const splitFilter = Schema.makeFilter(...)
+      'custom/no-constant-function': 'error',
       // Purpose: name a value of a package where it is used. A module-level constant that only
       //          renames an import is one more name for the same thing.
       // NG:      export const fileSystemLayer = NodeFileSystem.layer
