@@ -1,0 +1,54 @@
+import { initTRPC, TRPCError } from '@trpc/server'
+import * as v from 'valibot'
+import { CreatePostSchema, PostSchema } from '../components/schemas'
+
+const t = initTRPC.create()
+
+export const postsRouter = t.router({
+  getPostsPostId: t.procedure
+    .input(v.object({ postId: v.pipe(v.number(), v.integer(), v.minValue(1)) }))
+    .output(PostSchema)
+    .query(() => ({
+      id: 1,
+      title: 'a',
+      author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
+      views: 5,
+    })),
+  getPosts: t.procedure
+    .input(
+      v.object({
+        limit: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))),
+      }),
+    )
+    .output(v.array(PostSchema))
+    .query(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  postPosts: t.procedure
+    .input(CreatePostSchema)
+    .output(PostSchema)
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  putPostsPostId: t.procedure
+    .input(
+      v.object({
+        postId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+        title: v.pipe(v.string(), v.minCodePoints(1), v.maxCodePoints(200)),
+      }),
+    )
+    .output(PostSchema)
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  deletePostsPostId: t.procedure
+    .input(v.object({ postId: v.pipe(v.number(), v.integer(), v.minValue(1)) }))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  putPostsPostIdTags: t.procedure
+    .input(v.object({ postId: v.pipe(v.number(), v.integer()), body: v.array(v.string()) }))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+})

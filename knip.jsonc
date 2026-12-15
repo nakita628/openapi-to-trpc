@@ -19,6 +19,8 @@
       ],
     },
     "test": {
+      // Generator output committed as the golden copy (golden.test.ts).
+      "ignore": ["expected/**"],
       "ignoreDependencies": [
         // Imported by the routers, schemas and clients setup.ts generates into __generated__
         // (gitignored), one validator library per run: the specifiers are in files that do

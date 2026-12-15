@@ -28,9 +28,12 @@ packages/openapi-to-trpc/     the published package (the only npm artifact)
   lint/custom.js              oxlint JS plugin holding the structural conventions (hono-takibi's)
   vite.config.ts              pack (build), test and lint — the lint block is the design
   README.md                   the user documentation; the root README.md is a symlink to it
-test/                         integration suite: generates every library, runs tsc, calls routers
+test/                         integration suite: generates every library, compares the output
+                              with its golden copy, runs tsc, calls routers
   specs/                      the OpenAPI documents the suite generates from
   setup.ts                    Vitest global setup: writes __generated__ before the suite runs
+  expected/                   the golden copy of __generated__, committed; golden.test.ts holds
+                              every generated file to it, byte for byte
   vite.config.ts              the suite's own test and lint configuration
 apps/todo/                    example: a todo API generated from openapi.yaml, with hand-written
                               resolvers, a server and the generated client; its generated files
@@ -72,6 +75,10 @@ Run these from the repository root.
   even though it also type-checks.
 - The `test/` suite imports the package source directly, so it needs no build. Its global setup
   regenerates `test/__generated__` on every run.
+- A change in generated output fails `test/golden.test.ts` with a diff of the generated source.
+  Read the diff and decide whether the new output is right; then
+  `pnpm --filter ./test update-expected` regenerates and copies the output over `test/expected/`,
+  and the commit carries the change. Never edit `test/expected/` by hand.
 - `apps/todo` is regenerated with its own `pnpm generate`, which runs the built CLI: `pnpm build`
   first. A change to the generated output updates the files it commits in the same change; its
   tests run against them.
@@ -102,7 +109,7 @@ means not done. If you only ran part of it, say which part.
 - **Failures are typed Effect errors**: `ConfigError`, `OpenAPIError`, `GenerateError`,
   `FormatError`, `PlatformError`. See the Effect rule.
 - **Never hand-edit generated files:** `pnpm-lock.yaml` (let pnpm write it), `dist/`,
-  `test/__generated__/`.
+  `test/__generated__/`, `test/expected/` (`pnpm --filter ./test update-expected` writes it).
 - **Router files hold the user's code.** A regenerated router is merged into what is on disk
   (`src/merge`); nothing may delete or blindly overwrite it.
 - **`effect` and `@effect/platform-node` move together**, in one change. See the CI rule.
@@ -139,7 +146,8 @@ means not done. If you only ran part of it, say which part.
     `cli`, `config`, `example`, `deps`. `.github/pull_request_template.md` carries the list.
   - The body explains why. The commits of a pull request are squashed into its title, so the
     title is what has to follow this; writing them the same way costs nothing.
-- Do not commit generated output, secrets or local tooling files.
+- Do not commit generated output, secrets or local tooling files. The golden copy in
+  `test/expected/` and the generated files of `apps/*` are the generated output that is committed.
 
 ## Architecture
 

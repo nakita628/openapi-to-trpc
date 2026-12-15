@@ -5,7 +5,8 @@
   "scripts": {
     "check": "vp check",
     "fix": "vp check --fix",
-    "test": "vp test"
+    "test": "vp test",
+    "update-expected": "UPDATE_EXPECTED=1 vp test golden.test.ts"
   },
   "devDependencies": {
     "@effect/platform-node": "^4.2.1",

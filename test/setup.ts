@@ -9,6 +9,9 @@ import { openapiToTrpc } from '../packages/openapi-to-trpc/src/core/index.js'
 
 export const OUT = path.join(import.meta.dirname, '__generated__')
 
+// The golden copy of OUT, committed: golden.test.ts holds every generated file to it.
+export const EXPECTED = path.join(import.meta.dirname, 'expected')
+
 // One component layout and one client per library, so every output mode and every way of
 // reading the base URL is type-checked against a real validator. Every client is called over
 // HTTP by the suite, which sets API_URL and VITE_API_URL.
@@ -104,8 +107,26 @@ export function generate(
 }
 
 /**
+ * Copies a directory tree file by file. `fs.cpSync` is not used: on some mounted filesystems (a
+ * devcontainer's host bind mount) it leaves the copies without their read bits, and everything
+ * that reads them afterwards fails with EACCES.
+ */
+function copyTree(from: string, to: string) {
+  fs.mkdirSync(to, { recursive: true })
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name)
+    const target = path.join(to, entry.name)
+    if (entry.isDirectory()) copyTree(source, target)
+    else fs.copyFileSync(source, target)
+  }
+}
+
+/**
  * Regenerates __generated__ before the suite: specs/openapi.yaml for every library with its own
  * layout, and specs/recursive.yaml for every library.
+ *
+ * With UPDATE_EXPECTED=1 (`pnpm --filter ./test update-expected`) what was generated is then
+ * accepted as the golden copy: expected/ is replaced with it.
  */
 // oxlint-disable-next-line import/no-default-export -- Vitest resolves a global setup through its default export
 export default async function setup() {
@@ -125,4 +146,8 @@ export default async function setup() {
       }),
     ),
   ])
+  if (process.env.UPDATE_EXPECTED === '1') {
+    fs.rmSync(EXPECTED, { recursive: true, force: true })
+    copyTree(OUT, EXPECTED)
+  }
 }

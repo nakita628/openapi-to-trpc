@@ -4,7 +4,8 @@ import { defineConfig } from 'vite-plus'
 export default defineConfig({
   test: {
     // setup.ts generates __generated__ from specs/ for every validator library first; the suite
-    // then type-checks it with tsc and calls the routers through a tRPC caller.
+    // then holds it to the golden copy in expected/, type-checks it with tsc and calls the
+    // routers through a tRPC caller.
     include: ['*.test.ts'],
     exclude: ['**/node_modules/**'],
     globalSetup: ['./setup.ts'],
@@ -12,7 +13,8 @@ export default defineConfig({
   },
   lint: {
     // Generator output is checked by tsc inside the suite, against its own tsconfig.json.
-    ignorePatterns: ['**/node_modules/**', '__generated__/**'],
+    // expected/ is the golden copy of it: the generator's words, formatted by the generator.
+    ignorePatterns: ['**/node_modules/**', '__generated__/**', 'expected/**'],
     // Setting `plugins` replaces oxlint's default list — restate the defaults, then add
     // import, promise, node, jsdoc and vitest (every source here is test code or its harness),
     // and jest for the rules vitest's plugin has no counterpart of.
@@ -503,6 +505,6 @@ export default defineConfig({
     },
   },
   fmt: {
-    ignorePatterns: ['**/node_modules/**', '__generated__/**'],
+    ignorePatterns: ['**/node_modules/**', '__generated__/**', 'expected/**'],
   },
 })

@@ -5,13 +5,16 @@ export default defineConfig({
   // workspace config, so `packages/openapi-to-trpc` and `test` inherit these options and only
   // declare what is specific to them.
   //
-  // Do not add `fmt.ignorePatterns` here: it is inherited too, and a root-relative pattern
-  // such as `packages/**` makes the workspaces' own `vp check` exclude every file.
+  // `fmt.ignorePatterns` is inherited too, so keep every pattern here specific enough that it
+  // matches nothing inside a workspace (a broad root-relative pattern such as `packages/**`
+  // makes the workspaces' own `vp check` exclude every file). The golden copy in `test/` is
+  // generator output, formatted by openapi-to-trpc itself.
   fmt: {
     printWidth: 100,
     singleQuote: true,
     semi: false,
     sortPackageJson: true,
     sortImports: {},
+    ignorePatterns: ['test/expected/**'],
   },
 })

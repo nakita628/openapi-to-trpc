@@ -43,8 +43,8 @@ jobs:
 
       - run: vp run --filter ./packages/openapi-to-trpc test
 
-      # Generates test/__generated__ for every validator library, type-checks it with tsc and
-      # calls the routers through a tRPC caller.
+      # Generates test/__generated__ for every validator library, holds it to the golden copy in
+      # test/expected, type-checks it with tsc and calls the routers through a tRPC caller.
       - run: vp run --filter ./test test
 
       # The examples under apps/ run their own tests against the generated code they commit.
