@@ -184,7 +184,8 @@ describe('package exports', () => {
 
   it('documents defineConfig as an import from the package root', () => {
     const readme = fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
-    expect(readme).toContain("import { defineConfig } from 'openapi-to-trpc'")
-    expect(readme).not.toContain("from 'openapi-to-trpc/config'")
+    expect([
+      ...new Set(readme.match(/import \{[^}]*\} from 'openapi-to-trpc[^']*'/gu)),
+    ]).toStrictEqual(["import { defineConfig } from 'openapi-to-trpc'"])
   })
 })

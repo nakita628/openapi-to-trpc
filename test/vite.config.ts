@@ -138,12 +138,12 @@ export default defineConfig({
           toEqual: 'Use toStrictEqual: toEqual passes on undefined properties and other classes.',
           // A matcher that checks part of a value lets a regression in the rest of it pass. The
           // rule matches the start of the chain, so `expect(x).not.toMatch()` is
-          // `not.toMatch`: each matcher is restricted behind every modifier too. `toContain` stays
-          // legal, as it does in packages/openapi-to-trpc, and so does `toMatchObject`: the
-          // suite holds a rejected call to the `code` of its TRPCError, whose stack and cause
-          // are not a value a test can write out.
+          // `not.toMatch`: each matcher is restricted behind every modifier too. `toMatchObject`
+          // stays legal: the suite holds a rejected call to the `code` of its TRPCError, whose
+          // stack and cause are not a value a test can write out.
           ...Object.fromEntries(
             Object.entries({
+              toContain: 'Compare the whole value with toBe / toStrictEqual.',
               toContainEqual: 'Compare the whole value with toStrictEqual.',
               toMatch: 'Compare the whole string with toBe.',
               toHaveProperty: 'Compare the whole object with toStrictEqual.',
@@ -430,6 +430,73 @@ export default defineConfig({
       'jsdoc/require-property-name': 'error',
       'jsdoc/require-throws-description': 'error',
       'jsdoc/require-yields-description': 'error',
+
+      // The third hardening pass of packages/openapi-to-trpc, less the rules that describe
+      // shipped code (its exports, its size, its layers).
+      'no-negated-condition': 'error',
+      'unicorn/no-negated-condition': 'error',
+      'no-nested-ternary': 'error',
+      'unicorn/no-nested-ternary': 'error',
+      'no-continue': 'error',
+      'no-inline-comments': 'error',
+      'prefer-destructuring': 'error',
+      'unicorn/no-useless-undefined': [
+        'error',
+        { checkArguments: false, checkArrowFunctionBody: false },
+      ],
+      'prefer-named-capture-group': 'error',
+      'unicorn/prefer-string-raw': 'error',
+      'unicorn/prefer-includes': 'error',
+      'unicorn/number-literal-case': 'error',
+      'unicorn/relative-url-style': 'error',
+      'unicorn/filename-case': ['error', { case: 'kebabCase' }],
+      'oxc/no-barrel-file': 'error',
+      'jsdoc/no-bad-blocks': 'error',
+      'jsdoc/require-asterisk-prefix': 'error',
+      'jsdoc/require-template-description': 'error',
+      'jest/no-test-prefixes': 'error',
+      'jest/prefer-each': 'error',
+      'jest/prefer-hooks-on-top': 'error',
+      'jest/prefer-hooks-in-order': 'error',
+      'jest/max-nested-describe': 'error',
+      'jest/no-confusing-set-timeout': 'error',
+      'jest/no-deprecated-functions': 'error',
+      'jest/no-jasmine-globals': 'error',
+      'jest/no-mocks-import': 'error',
+      'jest/no-untyped-mock-factory': 'error',
+      'jest/no-unneeded-async-expect-function': 'error',
+      'vitest/consistent-each-for': 'error',
+      'vitest/consistent-vitest-vi': 'error',
+      'vitest/max-nested-describe': 'error',
+      'vitest/no-import-node-test': 'error',
+      'vitest/no-unneeded-async-expect-function': 'error',
+      'vitest/no-commented-out-tests': 'error',
+      'vitest/prefer-called-exactly-once-with': 'error',
+      'vitest/prefer-called-once': 'error',
+      'vitest/prefer-called-with': 'error',
+      'vitest/prefer-mock-promise-shorthand': 'error',
+      'vitest/prefer-mock-return-shorthand': 'error',
+      'vitest/prefer-strict-boolean-matchers': 'error',
+      'vitest/prefer-to-be': 'error',
+      'vitest/prefer-to-be-object': 'error',
+      'vitest/prefer-to-have-length': 'error',
+      'vitest/prefer-comparison-matcher': 'error',
+      'vitest/prefer-expect-resolves': 'error',
+      'vitest/prefer-todo': 'error',
+      'vitest/prefer-importing-vitest-globals': 'error',
+      'vitest/prefer-hooks-on-top': 'error',
+      'vitest/prefer-hooks-in-order': 'error',
+      'vitest/prefer-spy-on': 'error',
+      'vitest/prefer-lowercase-title': ['error', { ignore: ['describe'] }],
+      'vitest/no-mocks-import': 'error',
+      'vitest/no-large-snapshots': 'error',
+      'vitest/require-top-level-describe': 'error',
+      'vitest/padding-around-after-all-blocks': 'error',
+      'vitest/padding-around-after-each-blocks': 'error',
+      'vitest/padding-around-before-all-blocks': 'error',
+      'vitest/padding-around-before-each-blocks': 'error',
+      'vitest/padding-around-describe-blocks': 'error',
+      'vitest/padding-around-test-blocks': 'error',
     },
   },
   fmt: {

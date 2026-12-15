@@ -1,5 +1,20 @@
 import { defineConfig } from 'vite-plus'
 
+// The parser is called in one module. Every other layer names the types of the tree it is handed
+// (`import type`), so the options the parser is given, and what a file that does not parse comes
+// back as, are decided once.
+const PARSER_IMPORT = {
+  name: 'oxc-parser',
+  allowTypeImports: true,
+  message:
+    'the parser is called in src/helper/syntax.ts only: import the types, and its functions from there',
+}
+
+const FILE_IMPORTS = [
+  { name: 'node:fs', message: 'file I/O belongs in src/core' },
+  { name: 'node:fs/promises', message: 'file I/O belongs in src/core' },
+]
+
 // oxlint-disable-next-line import/no-default-export -- Vite resolves the config through its default export
 export default defineConfig({
   pack: {
@@ -90,11 +105,10 @@ export default defineConfig({
           toEqual: 'Use toStrictEqual: toEqual passes on undefined properties and other classes.',
           // A matcher that checks part of a value lets a regression in the rest of it pass. The
           // rule matches the start of the chain, so `expect(x).not.toMatch()` is `not.toMatch`:
-          // each matcher is restricted behind every modifier too. `toContain` is the one
-          // partial matcher left legal: the core suite asserts on single lines of a generated
-          // file with it in some sixty places.
+          // each matcher is restricted behind every modifier too.
           ...Object.fromEntries(
             Object.entries({
+              toContain: 'Compare the whole value with toBe / toStrictEqual.',
               toContainEqual: 'Compare the whole value with toStrictEqual.',
               toMatch: 'Compare the whole string with toBe.',
               toMatchObject: 'Compare the whole object with toStrictEqual.',
@@ -115,6 +129,7 @@ export default defineConfig({
       'custom/no-effect-flatmap': 'error',
       'custom/no-effect-run': 'error',
       'custom/effect-promise-import': 'error',
+      'custom/no-effect-context': 'error',
       'custom/function-declaration': 'error',
       'custom/predicate-is-name': 'error',
       'custom/type-pascal-case': 'error',
@@ -410,9 +425,9 @@ export default defineConfig({
       // A type import and a value import of one module stay two statements
       // (`import/consistent-type-specifier-style`); anything else is one.
       'no-duplicate-imports': ['error', { allowSeparateTypeImports: true }],
-      // A ratchet, not a target: the widest module today (src/core) imports 10 others, and a
-      // module that needs more is doing the work of two.
-      'import/max-dependencies': ['error', { max: 10 }],
+      // A ratchet, not a target: the widest module today (src/core/files.ts) imports 8 others,
+      // and a module that needs more is doing the work of two.
+      'import/max-dependencies': ['error', { max: 8 }],
       // The process is configured by a config file and flags, never by the environment,
       // and only the CLI entry decides when it ends.
       'node/no-process-env': 'error',
@@ -594,34 +609,119 @@ export default defineConfig({
       'jsdoc/require-throws-description': 'error',
       'jsdoc/require-yields-description': 'error',
 
-      // `unicorn/filename-case` is deliberately absent: nothing here needs more than one word.
+      // --- Third hardening pass ---------------------------------------------
+      // Measured the same way: every rule of the pedantic, style and restriction categories
+      // was turned on against `src`, and the ones below either held already or had their
+      // sites rewritten in the same change. What is left out contradicts a rule above
+      // (`no-ternary`, `no-undefined`, `sort-keys`, `one-var`, `unicorn/no-null`) or the way
+      // an Effect program is written (`func-names`, `unicorn/no-array-callback-reference`,
+      // `typescript/promise-function-async`, `typescript/prefer-readonly-parameter-types`).
+
+      // Purpose: an exported function says what it answers in a JSDoc block.
+      // NG:      export function makeRouter(router: string, procedures: readonly string[]) { ... }
+      // OK:      /** The router file of `router`. */
+      //          export function makeRouter(router: string, procedures: readonly string[]) { ... }
+      'custom/documented-export': 'error',
+      // What a module exports is a contract: its return type is written, so a change inside
+      // the function cannot change what its callers are given without the diff saying so.
+      'typescript/explicit-module-boundary-types': 'error',
+      'typescript/explicit-member-accessibility': 'error',
+      // An Effect program has no `async` function and no `await`: a promise is met once, in
+      // `Effect.tryPromise`, and is an Effect from there on.
+      'oxc/no-async-await': 'error',
+      // A module declares what it exports; `export *` hides which names a file takes.
+      'oxc/no-barrel-file': 'error',
+
+      // Conditions and flow: the positive branch first, one question per expression.
+      'no-negated-condition': 'error',
+      'unicorn/no-negated-condition': 'error',
+      'no-nested-ternary': 'error',
+      'unicorn/no-nested-ternary': 'error',
+      'no-continue': 'error',
+      'no-inline-comments': 'error',
+      'prefer-destructuring': 'error',
+      // `undefined` is not written where leaving it out says the same. An argument and the
+      // body of an arrow are exempt: `Effect.succeed(undefined)` and `() => undefined` are
+      // values there, and `Effect.succeed()` does not type-check.
+      'unicorn/no-useless-undefined': [
+        'error',
+        { checkArguments: false, checkArrowFunctionBody: false },
+      ],
+
+      // Regex and strings. A group that is read is read by name: `$<lower>-$<upper>` says what
+      // `$1-$2` leaves the reader to count.
+      'prefer-named-capture-group': 'error',
+      'unicorn/prefer-string-raw': 'error',
+      'unicorn/prefer-includes': 'error',
+      'unicorn/number-literal-case': 'error',
+      'unicorn/relative-url-style': 'error',
+      'unicorn/filename-case': ['error', { case: 'kebabCase' }],
+
+      // JSDoc: a block is a block.
+      'jsdoc/no-bad-blocks': 'error',
+      'jsdoc/require-asterisk-prefix': 'error',
+      'jsdoc/require-template-description': 'error',
+
+      // The tests, continued: one spelling of a test (`it`), hooks before the tests and in
+      // the order they run, and no API of another runner.
+      'jest/no-test-prefixes': 'error',
+      'jest/prefer-each': 'error',
+      'jest/prefer-hooks-on-top': 'error',
+      'jest/prefer-hooks-in-order': 'error',
+      'jest/max-nested-describe': 'error',
+      'jest/no-confusing-set-timeout': 'error',
+      'jest/no-deprecated-functions': 'error',
+      'jest/no-jasmine-globals': 'error',
+      'jest/no-mocks-import': 'error',
+      'jest/no-untyped-mock-factory': 'error',
+      'jest/no-unneeded-async-expect-function': 'error',
     },
-    // Architecture: cli → core → (config, generator, merge) → helper → utils. Each directory may
-    // import only the siblings named in its message; the regexes match relative specifiers only.
+    // Architecture: cli → core → (config, generator, merge) → helper → utils, and `constants`
+    // under all of them. Each directory may import only the siblings named in its message; the
+    // regexes match relative specifiers only.
     overrides: [
       {
-        files: ['src/config/**', 'src/utils/**'],
+        // Size ratchets for shipped code. The limits are the tightest that hold today: the
+        // longest function and the largest module are as large as it gets, and the next one
+        // that would pass them is split instead.
+        files: ['src/**'],
         rules: {
-          'no-restricted-imports': [
+          // A number that is not an index, a sign or a pair has a name. `2` is where a
+          // numbered name starts (`users-2`).
+          'no-magic-numbers': [
             'error',
-            {
-              patterns: [
-                { regex: '^\\.\\./', message: 'leaf module: no project-internal imports allowed' },
-              ],
-            },
+            { ignore: [-1, 0, 1, 2], ignoreArrayIndexes: true, ignoreDefaultValues: true },
           ],
+          complexity: ['error', { max: 11 }],
+          'max-params': ['error', { max: 4 }],
+          'max-statements': ['error', { max: 15 }],
+          'max-lines-per-function': [
+            'error',
+            { max: 50, skipBlankLines: true, skipComments: true },
+          ],
+          'max-lines': ['error', { max: 456, skipBlankLines: true, skipComments: true }],
+        },
+      },
+      {
+        // A function of `utils` stands alone (see lint/custom.js): it imports nothing at all.
+        files: ['src/utils/**'],
+        rules: {
+          'custom/standalone-function': 'error',
+          'custom/require-test-file': 'error',
         },
       },
       {
         files: ['src/helper/**'],
         rules: {
+          'custom/require-test-file': 'error',
           'no-restricted-imports': [
             'error',
             {
+              paths: FILE_IMPORTS,
               patterns: [
                 {
-                  regex: '^(\\.\\./)+(cli|config|core|generator|merge)(/.*)?$',
-                  message: 'helper may only import utils',
+                  regex: String.raw`^(\.\./)+(cli|config|core|generator|merge)(/.*)?$`,
+                  message: 'helper may only import constants, utils',
                 },
               ],
             },
@@ -629,15 +729,49 @@ export default defineConfig({
         },
       },
       {
+        // What two layers would otherwise each spell out: a leaf, so that `config` can read it.
+        files: ['src/constants/**'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
+              patterns: [
+                { regex: String.raw`^\.`, message: 'leaf module: constants imports nothing' },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ['src/config/**'],
+        rules: {
+          'no-restricted-imports': [
+            'error',
+            {
+              paths: [PARSER_IMPORT],
+              patterns: [
+                {
+                  regex: String.raw`^(\.\./)+(cli|core|generator|helper|merge|utils)(/.*)?$`,
+                  message: 'config may only import constants',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        // `src/merge` is pure: two sources in, one out.
         files: ['src/merge/**'],
         rules: {
           'no-restricted-imports': [
             'error',
             {
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
               patterns: [
                 {
-                  regex: '^(\\.\\./)+(cli|config|core|generator)(/.*)?$',
-                  message: 'merge may only import helper, utils',
+                  regex: String.raw`^(\.\./)+(cli|config|core|generator)(/.*)?$`,
+                  message: 'merge may only import constants, helper, utils',
                 },
               ],
             },
@@ -651,14 +785,11 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
-              paths: [
-                { name: 'node:fs', message: 'file I/O belongs in src/core' },
-                { name: 'node:fs/promises', message: 'file I/O belongs in src/core' },
-              ],
+              paths: [PARSER_IMPORT, ...FILE_IMPORTS],
               patterns: [
                 {
-                  regex: '^(\\.\\./)+(cli|config|core|merge)(/.*)?$',
-                  message: 'generator may only import its own modules, helper, utils',
+                  regex: String.raw`^(\.\./)+(cli|config|core|merge)(/.*)?$`,
+                  message: 'generator may only import its own modules, constants, helper, utils',
                 },
               ],
             },
@@ -671,21 +802,25 @@ export default defineConfig({
           'no-restricted-imports': [
             'error',
             {
-              patterns: [{ regex: '^(\\.\\./)+cli(/.*)?$', message: 'core may not import cli' }],
+              paths: [PARSER_IMPORT],
+              patterns: [
+                { regex: String.raw`^(\.\./)+cli(/.*)?$`, message: 'core may not import cli' },
+              ],
             },
           ],
         },
       },
       {
-        files: ['src/cli/**'],
+        files: ['src/cli/**', 'src/index.ts'],
         rules: {
           'no-restricted-imports': [
             'error',
             {
+              paths: [PARSER_IMPORT],
               patterns: [
                 {
-                  regex: '^(\\.\\./)+(generator|helper|merge|utils)(/.*)?$',
-                  message: 'cli may only import config, core',
+                  regex: String.raw`^(\.{1,2}/)+(generator|helper|merge|utils)(/.*)?$`,
+                  message: 'cli may only import config, constants, core',
                 },
               ],
             },
@@ -713,6 +848,18 @@ export default defineConfig({
         files: ['**/*.test.ts'],
         plugins: ['vitest'],
         rules: {
+          'custom/standalone-function': 'off',
+          // A test awaits the program it runs, and spells a fixture out however long it is.
+          'oxc/no-async-await': 'off',
+          'no-magic-numbers': 'off',
+          complexity: 'off',
+          'max-params': 'off',
+          'max-statements': 'off',
+          'max-lines-per-function': 'off',
+          'max-lines': 'off',
+          // A suite imports the module it drives, the runtime it drives it on and the
+          // filesystem it checks: the ratchet counts what `src` depends on.
+          'import/max-dependencies': 'off',
           // A test arranges and asserts imperatively when that is the clearest way to spell
           // a fixture out; the structural rules describe `src`, not the suite.
           'custom/effect-gen-return': 'off',
@@ -748,6 +895,40 @@ export default defineConfig({
           // Test files sit outside tsconfig.json, so type-aware lint sees the default lib, which
           // predates `toSorted`; `.sort()` on fresh arrays stays allowed here.
           'unicorn/no-array-sort': 'off',
+          'vitest/consistent-each-for': 'error',
+          'vitest/consistent-vitest-vi': 'error',
+          'vitest/consistent-test-filename': 'error',
+          'vitest/max-nested-describe': 'error',
+          'vitest/no-import-node-test': 'error',
+          'vitest/no-unneeded-async-expect-function': 'error',
+          'vitest/no-commented-out-tests': 'error',
+          'vitest/prefer-called-exactly-once-with': 'error',
+          'vitest/prefer-called-once': 'error',
+          'vitest/prefer-called-with': 'error',
+          'vitest/prefer-mock-promise-shorthand': 'error',
+          'vitest/prefer-mock-return-shorthand': 'error',
+          'vitest/prefer-strict-boolean-matchers': 'error',
+          'vitest/prefer-to-be': 'error',
+          'vitest/prefer-to-be-object': 'error',
+          'vitest/prefer-to-have-length': 'error',
+          'vitest/prefer-comparison-matcher': 'error',
+          'vitest/prefer-expect-resolves': 'error',
+          'vitest/prefer-todo': 'error',
+          'vitest/prefer-importing-vitest-globals': 'error',
+          'vitest/prefer-hooks-on-top': 'error',
+          'vitest/prefer-hooks-in-order': 'error',
+          'vitest/prefer-spy-on': 'error',
+          'vitest/prefer-lowercase-title': ['error', { ignore: ['describe'] }],
+          'vitest/no-mocks-import': 'error',
+          'vitest/no-large-snapshots': 'error',
+          'vitest/require-top-level-describe': 'error',
+          // A blank line sets a test, a hook and a `describe` apart from what is around it.
+          'vitest/padding-around-after-all-blocks': 'error',
+          'vitest/padding-around-after-each-blocks': 'error',
+          'vitest/padding-around-before-all-blocks': 'error',
+          'vitest/padding-around-before-each-blocks': 'error',
+          'vitest/padding-around-describe-blocks': 'error',
+          'vitest/padding-around-test-blocks': 'error',
           'vitest/no-identical-title': 'error',
           'vitest/valid-expect': 'error',
           'vitest/valid-title': 'error',
