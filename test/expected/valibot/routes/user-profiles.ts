@@ -5,6 +5,7 @@ import { UserSchema } from '../components/schemas'
 const t = initTRPC.create()
 
 export const userProfilesRouter = t.router({
+  /** GET /user-profiles/{userId} */
   getUserProfilesUserId: t.procedure
     .input(
       v.object({

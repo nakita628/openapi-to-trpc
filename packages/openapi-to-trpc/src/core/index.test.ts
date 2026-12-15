@@ -75,7 +75,9 @@ import * as z from 'zod'
 
 const t=initTRPC.create()
 
-export const itemsRouter=t.router({postItems:t.procedure.input(z.object({q:z.string().exactOptional()})).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
+export const itemsRouter=t.router({
+/** POST /items */
+postItems:t.procedure.input(z.object({q:z.string().exactOptional()})).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
   })
 })
 
@@ -97,7 +99,9 @@ describe('makeFiles paths', () => {
 
 const t=initTRPC.create()
 
-export const pingsRouter=t.router({postPings:t.procedure.mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
+export const pingsRouter=t.router({
+/** POST /pings */
+postPings:t.procedure.mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
   })
 
   it('writes no router for a document that declares only webhooks', () => {
@@ -163,7 +167,9 @@ describe('makeFiles app router', () => {
 
 const t=initTRPC.create()
 
-export const appRouter=t.router({getApp:t.procedure.query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
+export const appRouter=t.router({
+/** GET /app */
+getApp:t.procedure.query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
     expect(code('routes/index.ts').split('\n')).toStrictEqual([
       "import {initTRPC} from '@trpc/server'",
       "import superjson from 'superjson'",
@@ -568,6 +574,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const realTimeEventsRouter = t.router({
+  /** GET /real-time-events */
   getRealTimeEvents: t.procedure.output(z.string()).query(() => {
     throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
   }),
@@ -615,6 +622,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const realTimeEventsRouter = t.router({
+  /** GET /real-time-events */
   getRealTimeEvents: t.procedure.output(z.string()).query(() => 'live'),
 })
 `)
@@ -637,6 +645,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const realTimeEventsRouter = t.router({
+  /** GET /real-time-events */
   getRealTimeEvents: t.procedure.output(z.string()).query(() => 'live'),
 })
 `)
@@ -674,6 +683,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const realTimeEventsRouter = t.router({
+  /** GET /real-time-events */
   getRealTimeEvents: t.procedure.output(z.string()).query(() => 'live'),
 })
 `)
@@ -726,6 +736,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const v10Router = t.router({
+  /** GET /v1.0/items */
   getV10Items: t.procedure.output(z.string()).query(() => 'live'),
 })
 `)
@@ -735,6 +746,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const wellKnownRouter = t.router({
+  /** GET /.well-known/keys */
   getWellKnownKeys: t.procedure.output(z.string()).query(() => 'live'),
 })
 `)
@@ -841,6 +853,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const realTimeEventsRouter = t.router({
+  /** GET /real-time-events */
   getRealTimeEvents: t.procedure.output(z.string()).query(() => 'live'),
 })
 `)
@@ -914,6 +927,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const UsersRouter = t.router({
+  /** GET /Users */
   getUsers: t.procedure.output(z.string()).query(() => 'live'),
 })
 `)
@@ -923,6 +937,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const userAPIKeysRouter = t.router({
+  /** GET /userAPIKeys */
   getUserAPIKeys: t.procedure.output(z.string()).query(() => 'live'),
 })
 `)
@@ -960,6 +975,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const postsRouter = t.router({
+  /** GET /posts */
   getPosts: t.procedure.output(z.string()).query(() => 'live'),
 })
 
@@ -989,6 +1005,7 @@ export const helper = 1
 const t = initTRPC.create()
 
 export const UsersRouter = t.router({
+  /** GET /Users */
   getUsers: t.procedure.output(z.string()).query(() => {
     throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
   }),
@@ -1000,6 +1017,7 @@ import * as z from 'zod'
 const t = initTRPC.create()
 
 export const usersRouter = t.router({
+  /** GET /users */
   getUsers: t.procedure.output(z.string()).query(() => {
     throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
   }),
@@ -1083,11 +1101,21 @@ export const client = createTRPCClient<typeof appRouter>({
   })
 
   it.each([
-    ['kebab-case', ['2fa.ts', 'index.ts', 'user-api-keys-2.ts', 'user-api-keys.ts'], 'userAPIKeys'],
-    ['camelCase', ['_2fa.ts', 'index.ts', 'userAPIKeys.ts', 'userApiKeys-2.ts'], 'userApiKeys'],
+    [
+      'kebab-case',
+      ['2fa.ts', 'index.ts', 'user-api-keys-2.ts', 'user-api-keys.ts'],
+      'userAPIKeys',
+      '/userAPIKeys',
+    ],
+    [
+      'camelCase',
+      ['_2fa.ts', 'index.ts', 'userAPIKeys.ts', 'userApiKeys-2.ts'],
+      'userApiKeys',
+      '/user-api-keys',
+    ],
   ])(
     'numbers the files of routers that %s would give one file',
-    async (fileNameCase, files, router) => {
+    async (fileNameCase, files, router, route) => {
       fs.writeFileSync(
         path.join(dir, 'events.yaml'),
         `openapi: 3.1.0
@@ -1115,6 +1143,7 @@ paths:
 const t = initTRPC.create()
 
 export const ${router}Router = t.router({
+  /** GET ${route} */
   get${router.charAt(0).toUpperCase()}${router.slice(1)}: t.procedure.query(() => {
     throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
   }),
@@ -1122,6 +1151,262 @@ export const ${router}Router = t.router({
 `)
     },
   )
+})
+
+/** A GET that answers the string `value`, as the lines of a path item. */
+const answer = (value: string) => `    get:
+      responses:
+        '200':
+          description: ${value}
+          content:
+            application/json:
+              schema: { type: string, const: ${value} }`
+
+describe('operations', () => {
+  let dir = ''
+  const routes = () => path.join(dir, 'routes')
+  const read = (file: string) => fs.readFileSync(path.join(routes(), file), 'utf8')
+  const generate = () =>
+    run({
+      input: path.join(dir, 'api.yaml'),
+      output: routes(),
+      components: { output: path.join(dir, 'components.ts') },
+    })
+  const generateError = async () => {
+    const error = await runError({
+      input: path.join(dir, 'api.yaml'),
+      output: routes(),
+      components: { output: path.join(dir, 'components.ts') },
+    })
+    return { _tag: error._tag, message: error.message }
+  }
+  const profileA = `  /users/my-profile:\n${answer('A')}`
+  const profileB = `  /users/my_profile:\n${answer('B')}`
+  const write = (paths: string, rest = '') => {
+    fs.writeFileSync(
+      path.join(dir, 'api.yaml'),
+      `openapi: 3.1.0\ninfo: { title: Profiles, version: '1' }\npaths:\n${paths}\n${rest}`,
+    )
+  }
+  /** Replaces the stub of each procedure of a router file, in order, with a resolver. */
+  const implement = (file: string, resolvers: readonly string[]) => {
+    const implemented = resolvers.reduce(
+      (code, resolver) => code.replace(STUB, `.query(() => ${resolver})`),
+      read(file),
+    )
+    fs.writeFileSync(path.join(routes(), file), implemented)
+  }
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openapi-to-trpc-'))
+  })
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true })
+  })
+
+  it('keeps each resolver with its operation when two paths of one name change order', async () => {
+    write(`${profileA}\n${profileB}`)
+    await generate()
+    implement('users.ts', ['readA()', 'readB()'])
+    expect(read('users.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const usersRouter = t.router({
+  /** GET /users/my-profile */
+  getUsersMyProfile: t.procedure.output(z.literal('A')).query(() => readA()),
+  /** GET /users/my_profile */
+  getUsersMyProfile2: t.procedure.output(z.literal('B')).query(() => readB()),
+})
+`)
+    write(`${profileB}\n${profileA}`)
+    await generate()
+    expect(read('users.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const usersRouter = t.router({
+  /** GET /users/my-profile */
+  getUsersMyProfile2: t.procedure.output(z.literal('A')).query(() => readA()),
+  /** GET /users/my_profile */
+  getUsersMyProfile: t.procedure.output(z.literal('B')).query(() => readB()),
+})
+`)
+  })
+
+  it('keeps the resolver of the path that stays when the first of two of one name is deleted', async () => {
+    write(`${profileA}\n${profileB}`)
+    await generate()
+    implement('users.ts', ['readA()', 'readB()'])
+    write(profileB)
+    await generate()
+    expect(read('users.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const usersRouter = t.router({
+  /** GET /users/my_profile */
+  getUsersMyProfile: t.procedure.output(z.literal('B')).query(() => readB()),
+})
+`)
+  })
+
+  it('refuses, before it writes a file, procedures of one name that say no operation', async () => {
+    write(`${profileA}\n${profileB}`)
+    await generate()
+    implement('users.ts', ['readA()', 'readB()'])
+    // A file as it was written before a procedure said its operation.
+    const unnamed = read('users.ts').replaceAll(/ +\/\*\* GET .* \*\/\n/gu, '')
+    fs.writeFileSync(path.join(routes(), 'users.ts'), unnamed)
+    const index = read('index.ts')
+    fs.rmSync(path.join(routes(), 'index.ts'))
+    write(`${profileB}\n${profileA}`)
+    await expect(generateError()).resolves.toStrictEqual({
+      _tag: 'GenerateError',
+      message: `${path.relative(process.cwd(), path.join(routes(), 'users.ts'))}: the procedure getUsersMyProfile does not say which operation it implements, and getUsersMyProfile is a name that more than one operation has been given: they are numbered in document order (getUsersMyProfile, getUsersMyProfile2), so after a change to the document the name alone may belong to another operation, and its resolver would be given to that one. Write the operation above the procedure, and above every procedure numbered with it, as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again. In the document as it is now, getUsersMyProfile is GET /users/my_profile.`,
+    })
+    expect(fs.readdirSync(routes())).toStrictEqual(['users.ts'])
+    expect(read('users.ts')).toBe(unnamed)
+    // With the operations written back above the procedures, the run goes through.
+    fs.writeFileSync(
+      path.join(routes(), 'users.ts'),
+      unnamed
+        .replace('  getUsersMyProfile:', '  /** GET /users/my-profile */\n  getUsersMyProfile:')
+        .replace('  getUsersMyProfile2:', '  /** GET /users/my_profile */\n  getUsersMyProfile2:'),
+    )
+    await generate()
+    expect(read('index.ts')).toBe(index)
+    expect(read('users.ts')).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const usersRouter = t.router({
+  /** GET /users/my-profile */
+  getUsersMyProfile2: t.procedure.output(z.literal('A')).query(() => readA()),
+  /** GET /users/my_profile */
+  getUsersMyProfile: t.procedure.output(z.literal('B')).query(() => readB()),
+})
+`)
+  })
+
+  it('keeps the procedures of a path item that moves to components.pathItems', async () => {
+    const count = `  /pets/count:\n${answer('count')}`
+    write(`  /pets:\n${answer('pets')}\n${count}`)
+    await generate()
+    implement('pets.ts', ['listPets()', 'countPets()'])
+    const implemented = read('pets.ts')
+    expect(implemented).toBe(`import { initTRPC, TRPCError } from '@trpc/server'
+import * as z from 'zod'
+
+const t = initTRPC.create()
+
+export const petsRouter = t.router({
+  /** GET /pets */
+  getPets: t.procedure.output(z.literal('pets')).query(() => listPets()),
+  /** GET /pets/count */
+  getPetsCount: t.procedure.output(z.literal('count')).query(() => countPets()),
+})
+`)
+    write(
+      `  /pets:\n    $ref: '#/components/pathItems/Pets'\n${count}`,
+      `components:\n  pathItems:\n    Pets:\n${answer('pets')
+        .split('\n')
+        .map((line) => `  ${line}`)
+        .join('\n')}\n`,
+    )
+    await generate()
+    expect(read('pets.ts')).toBe(implemented)
+  })
+})
+
+/** The name of every procedure the document generates, in the order of its files. */
+const procedureNames = (openapi: OpenAPI) =>
+  makeFiles(openapi, config({})).flatMap((file) =>
+    Array.from(file.code.matchAll(/(?<name>\w+):t\.procedure/gu), (match) => match.groups?.name),
+  )
+
+/** The same, or the sentence generation fails with. */
+function failure(openapi: OpenAPI) {
+  try {
+    return procedureNames(openapi)
+  } catch (error) {
+    return error instanceof Error ? error.message : error
+  }
+}
+
+describe('makeFiles path items', () => {
+  const responses = { '204': { description: 'none' } }
+  const info = { title: 'Pets', version: '1' }
+
+  it('follows a $ref to components.pathItems, and through another $ref', () => {
+    expect(
+      procedureNames({
+        openapi: '3.1.0',
+        info,
+        paths: {
+          '/pets': { $ref: '#/components/pathItems/Pets' },
+          '/animals': { $ref: '#/components/pathItems/Animals' },
+          '/pets/{id}': { get: { responses } },
+        },
+        components: {
+          pathItems: {
+            Pets: { get: { responses }, post: { responses } },
+            Animals: { $ref: '#/components/pathItems/Pets' },
+          },
+        },
+      }),
+    ).toStrictEqual(['getPets', 'postPets', 'getPetsId', 'getAnimals', 'postAnimals'])
+  })
+
+  it('lays what a path item says beside its $ref over what it refers to', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.1.0',
+        info,
+        paths: {
+          '/pets/{id}': {
+            $ref: '#/components/pathItems/Pet',
+            parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          },
+        },
+        components: { pathItems: { Pet: { get: { responses } } } },
+      },
+      config({}),
+    )
+    expect(files.find((file) => file.path.endsWith('routes/pets.ts'))?.code)
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+
+const t=initTRPC.create()
+
+export const petsRouter=t.router({
+/** GET /pets/{id} */
+getPetsId:t.procedure.input(z.object({id:z.string()})).query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
+  })
+
+  it.each([
+    ['one that is not there', '#/components/pathItems/Gone'],
+    ['another document', './pets.yaml#/Pets'],
+    ['another path', '#/paths/~1pets~1count'],
+    ['itself', '#/components/pathItems/Loop'],
+  ])('fails on a path item whose $ref is to %s', (_, ref) => {
+    expect(
+      failure({
+        openapi: '3.1.0',
+        info,
+        // The type has no $ref but to a component: a document can say any.
+        paths: { '/pets': { $ref: ref as never }, '/pets/count': { get: { responses } } },
+        components: { pathItems: { Loop: { $ref: '#/components/pathItems/Loop' } } },
+      }),
+    ).toBe(
+      `/pets: the path item $ref ${JSON.stringify(ref)} cannot be resolved. A path item refers to one under components.pathItems of the same document: #/components/pathItems/<name>.`,
+    )
+  })
 })
 
 describe('openapiToTrpc', () => {
@@ -1197,33 +1482,39 @@ import { CreatePostSchema, PostSchema } from '@packages/components'
 const t = initTRPC.create()
 
 export const postsRouter = t.router({
+  /** GET /posts */
   getPosts: t.procedure
     .input(z.object({ limit: z.int().min(1).max(100).exactOptional() }))
     .output(z.array(PostSchema))
     .query(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts */
   postPosts: t.procedure
     .input(CreatePostSchema)
     .output(PostSchema)
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** GET /posts/{postId} */
   getPostsPostId: t.procedure
     .input(z.object({ postId: z.int().min(1) }))
     .output(PostSchema)
     .query(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** PUT /posts/{postId} */
   putPostsPostId: t.procedure
     .input(z.object({ postId: z.int().min(1), title: z.string().min(1).max(200) }))
     .output(PostSchema)
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** DELETE /posts/{postId} */
   deletePostsPostId: t.procedure.input(z.object({ postId: z.int().min(1) })).mutation(() => {
     throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
   }),
+  /** PUT /posts/{postId}/tags */
   putPostsPostIdTags: t.procedure
     .input(z.object({ postId: z.int(), body: z.array(z.string()) }))
     .mutation(() => {

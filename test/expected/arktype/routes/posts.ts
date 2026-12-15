@@ -5,6 +5,7 @@ import { CreatePostSchema, PostSchema } from '../schemas'
 const t = initTRPC.create()
 
 export const postsRouter = t.router({
+  /** GET /posts/{postId} */
   getPostsPostId: t.procedure
     .input(type({ postId: 'number.integer >= 1' }))
     .output(PostSchema)
@@ -14,6 +15,7 @@ export const postsRouter = t.router({
       author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
       views: 5,
     })),
+  /** GET /posts */
   getPosts: t.procedure
     .input(
       type({ 'limit?': 'number.integer >= 1 & number.integer <= 100' }).and(
@@ -28,12 +30,14 @@ export const postsRouter = t.router({
     .query(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts */
   postPosts: t.procedure
     .input(CreatePostSchema)
     .output(PostSchema)
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** PUT /posts/{postId} */
   putPostsPostId: t.procedure
     .input(
       type({
@@ -63,9 +67,11 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** DELETE /posts/{postId} */
   deletePostsPostId: t.procedure.input(type({ postId: 'number.integer >= 1' })).mutation(() => {
     throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
   }),
+  /** PUT /posts/{postId}/tags */
   putPostsPostIdTags: t.procedure
     .input(type({ postId: 'number.integer', body: 'string[]' }))
     .mutation(() => {

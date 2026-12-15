@@ -108,6 +108,7 @@ import { UserSchema } from '../components'
 const t = initTRPC.create()
 
 export const usersRouter = t.router({
+  /** GET /users/{userId} */
   getUsersUserId: t.procedure
     .input(z.object({ userId: z.uuid() }))
     .output(UserSchema)
@@ -140,9 +141,22 @@ A new router whose filename is taken, by another router (`/userAPIKeys` and `/us
 ### Procedures
 
 - `GET` becomes a `query`, every other method a `mutation`; the procedure is named `<method><Path>` (`getUsersUserId`). Two operations of a router whose paths spell the same name (`/groups/{id}/epics` and `/groups/{id}/-/epics`) keep it for the first in the document and number the others: `getGroupsIdEpics2`.
+- A path item that is a `$ref` is read where it points, under `components.pathItems` (`#/components/pathItems/<name>`). One that cannot be followed fails generation with a message that names the path.
+- The comment above a procedure (`/** GET /users/{userId} */`) names its operation: the method, and the path as the document spells it. It is how a procedure of your file is matched with its operation on the next run, so leave it where it is.
 - The input merges path and query parameters with the JSON request body. An object body is flattened next to the parameters; any other body goes under `body`. Header and cookie parameters are left to your tRPC context.
 - The output is the first `2xx` JSON response.
-- Each resolver starts as a `NOT_IMPLEMENTED` stub. Replace it with your implementation, and build the procedure on your own middleware (`authed.input(…)`) where you need it. On the next run only what the document owns is regenerated: each procedure's `.input()` / `.output()`, the generator's imports (the names you import yourself from a library it imports too, such as `TRPCError` or `Effect`, stay beside them) and a stub for each new operation; a procedure whose operation left the document is removed. Your resolvers, the procedures they build on, `.use()` / `.meta()`, comments, other entries of the router, your imports of other modules and any other code in the file (a customized `initTRPC`, helpers) are kept.
+- Each resolver starts as a `NOT_IMPLEMENTED` stub. Replace it with your implementation, and build the procedure on your own middleware (`authed.input(…)`) where you need it. On the next run only what the document owns is regenerated: each procedure's `.input()` / `.output()`, the generator's imports (the names you import yourself from a library it imports too, such as `TRPCError` or `Effect`, stay beside them) and a stub for each new operation; a procedure whose operation left the document is removed. A procedure follows its operation, by the comment above it, and takes the name the operation has now: when two paths that share a name change order, or the first of them is deleted, each resolver stays with its operation and the numbers move. A procedure whose comment names no operation of the document, or that has no comment (a file written by an earlier version), is matched by its name and given the comment. Your resolvers, the procedures they build on, `.use()` / `.meta()`, comments, other entries of the router, your imports of other modules and any other code in the file (a customized `initTRPC`, helpers) are kept.
+
+A name that operations share says nothing about which of them a procedure implements. A procedure without a comment that would take such a name is not guessed at: the run fails before it writes any file, with a message that names the procedure. Write the operation above it and above each procedure numbered with it, as the generator does, and run again:
+
+```ts
+export const usersRouter = t.router({
+  /** GET /users/my-profile */
+  getUsersMyProfile: t.procedure.output(ProfileSchema).query(() => readProfile()),
+  /** GET /users/my_profile */
+  getUsersMyProfile2: t.procedure.output(ProfileSchema).query(() => readLegacyProfile()),
+})
+```
 
 ### Transformer
 

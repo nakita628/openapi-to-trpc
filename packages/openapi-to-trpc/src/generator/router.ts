@@ -1,9 +1,29 @@
 import { isRecord, schemaRefToName } from 'oas-truth'
-import type { OpenAPI, Operation, Parameter, Reference, RequestBody, Schema } from 'oas-truth'
+import type {
+  OpenAPI,
+  Operation,
+  Parameter,
+  PathItem,
+  Reference,
+  RequestBody,
+  Schema,
+} from 'oas-truth'
 
+import { HTTP_METHODS } from '../constants/index.js'
 import { capitalize, toKebabCase, uniqueNames, words } from '../utils/index.js'
 import type { Context } from './components.js'
 import { LIBRARIES } from './library.js'
+
+/**
+ * A procedure of a router: the key it is under, its property (`name: t.procedure…`, under the
+ * comment that names its operation) and whether its name is one that operations share, so that
+ * which of them has it depends on their order in the document.
+ */
+export type Procedure = {
+  readonly name: string
+  readonly code: string
+  readonly shared: boolean
+}
 
 /**
  * tRPC procedures grouped by router name (the first path segment), in document order. GET becomes
@@ -12,22 +32,23 @@ import { LIBRARIES } from './library.js'
  * its method and the words of its path; two operations of a router that spell the same name
  * (`/groups/{id}/epics` and `/groups/{id}/-/epics`, `/users/{id}` and `/users/id`) keep it for
  * the first in document order and number the others (`getGroupsIdEpics2`).
+ *
+ * The name of a procedure can therefore change with the document around it, so each one says
+ * which operation it is in a comment above it: the method and the path as the document spells
+ * them, which is what `mergeRouter` matches a procedure of the file with.
  */
 export function makeProcedures(
   openapi: OpenAPI,
   context: Context,
-): ReadonlyMap<string, readonly string[]> {
-  const validator = (schema: Schema) =>
-    LIBRARIES[context.library].standard(context.adapter.toExpression(schema))
+): ReadonlyMap<string, readonly Procedure[]> {
   const paths = openapi.paths ?? {}
   const procedures = Object.keys(paths)
     .filter(isPath)
     .flatMap((path) => {
-      const item = paths[path]
-      if (item === undefined) return []
-      return (
-        ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'] as const
-      ).flatMap((method) => {
+      const declared = paths[path]
+      if (declared === undefined) return []
+      const item = resolvePathItem(openapi, path, declared)
+      return HTTP_METHODS.flatMap((method) => {
         const operation = item[method]
         if (operation === undefined) return []
         const input = makeInput(
@@ -44,24 +65,89 @@ export function makeProcedures(
             `${method.toUpperCase()} ${path}: the property ${JSON.stringify(refused)} cannot be sent. superjson, the transformer of the generated appRouter and client, refuses the keys "__proto__", "constructor" and "prototype": rename the property.`,
           )
         }
-        const chain = [
-          input === undefined ? '' : `.input(${validator(input)})`,
-          output === undefined ? '' : `.output(${validator(output)})`,
-          `.${method === 'get' ? 'query' : 'mutation'}(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`,
-        ].join('')
-        const name = `${method}${words(path).map(capitalize).join('')}`
-        return [{ router: makeRouterName(path), name, chain }]
+        return [
+          {
+            router: makeRouterName(path),
+            name: `${method}${words(path).map(capitalize).join('')}`,
+            operation: `${method.toUpperCase()} ${path}`,
+            chain: makeChain(context, method, input, output),
+          },
+        ]
       })
     })
   return new Map(
     Array.from(
       Map.groupBy(procedures, (p) => p.router),
-      ([router, list]) => {
-        const names = uniqueNames(list.map((p) => p.name))
-        return [router, list.map((p, index) => `${names[index] ?? p.name}:t.procedure${p.chain}`)]
-      },
+      ([router, list]) => [router, nameProcedures(list)],
     ),
   )
+}
+
+/**
+ * What follows `t.procedure`: the validators of the input and the output, and the resolver, a
+ * query for GET and a mutation for every other method, as the stub that is yet to be written.
+ */
+function makeChain(
+  context: Context,
+  method: (typeof HTTP_METHODS)[number],
+  input: Schema | undefined,
+  output: Schema | undefined,
+) {
+  const validator = (schema: Schema) =>
+    LIBRARIES[context.library].standard(context.adapter.toExpression(schema))
+  return [
+    input === undefined ? '' : `.input(${validator(input)})`,
+    output === undefined ? '' : `.output(${validator(output)})`,
+    `.${method === 'get' ? 'query' : 'mutation'}(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`,
+  ].join('')
+}
+
+/**
+ * The procedures of one router under their names, a name that is taken numbered. A name is
+ * shared when more than one operation spells it, or when the numbering of another took it.
+ */
+function nameProcedures(
+  list: readonly { readonly name: string; readonly operation: string; readonly chain: string }[],
+): readonly Procedure[] {
+  const names = uniqueNames(list.map((p) => p.name))
+  return list.map((p, index) => {
+    const name = names[index] ?? p.name
+    // The comment is one line, its path one word, and nothing in the path ends it.
+    const operation = p.operation
+      .replaceAll('*/', String.raw`*\/`)
+      .replaceAll(/(?<=\/.*)\s/gu, (space) => encodeURIComponent(space))
+    return {
+      name,
+      code: `/** ${operation} */\n${name}:t.procedure${p.chain}`,
+      shared: name !== p.name || list.filter((other) => other.name === p.name).length > 1,
+    }
+  })
+}
+
+/**
+ * The path item of `path`, a `$ref` to one of `components.pathItems` followed. What the path
+ * item says beside its `$ref` is laid over what it refers to. A reference that leads nowhere,
+ * out of `components.pathItems` or back to itself fails generation: read as a path item without
+ * operations, the procedures of the path would look as if they had left the document, and the
+ * merge would remove their resolvers.
+ */
+function resolvePathItem(
+  openapi: OpenAPI,
+  path: string,
+  item: PathItem,
+  seen: readonly string[] = [],
+): PathItem {
+  const { $ref: ref, ...own } = item
+  if (typeof ref !== 'string') return item
+  const target = ref.startsWith('#/components/pathItems/')
+    ? openapi.components?.pathItems?.[schemaRefToName(ref)]
+    : undefined
+  if (seen.includes(ref) || !isRecord(target)) {
+    throw new Error(
+      `${path}: the path item $ref ${JSON.stringify(ref)} cannot be resolved. A path item refers to one under components.pathItems of the same document: #/components/pathItems/<name>.`,
+    )
+  }
+  return { ...resolvePathItem(openapi, path, target, [...seen, ref]), ...own }
 }
 
 /**
@@ -97,9 +183,12 @@ function isPath(key: string): key is `/${string}` {
   return key.startsWith('/')
 }
 
-/** The body of a router file: `t`, and the router `router` of its procedures. */
-export function makeRouter(router: string, procedures: readonly string[]): string {
-  return `const t=initTRPC.create()\n\nexport const ${router}Router=t.router({${procedures.join(',')}})`
+/**
+ * The body of a router file: `t`, and the router `router` of its procedures, each on a line of
+ * its own: a comment that follows a comma on its line is taken for the entry before it.
+ */
+export function makeRouter(router: string, procedures: readonly Procedure[]): string {
+  return `const t=initTRPC.create()\n\nexport const ${router}Router=t.router({\n${procedures.map((procedure) => procedure.code).join(',\n')}})`
 }
 
 /** A router of the `appRouter`: its camelCase name, and the file it is in (without `.ts`). */

@@ -11,23 +11,28 @@ function notFound(id: number): never {
 }
 
 export const todosRouter = t.router({
+  /** GET /todos */
   getTodos: t.procedure
     .input(z.object({ done: z.boolean().exactOptional() }))
     .output(z.array(TodoSchema))
     .query(({ input }) => listTodos(input.done)),
+  /** POST /todos */
   postTodos: t.procedure
     .input(CreateTodoSchema)
     .output(TodoSchema)
     .mutation(({ input }) => createTodo(input.title)),
+  /** GET /todos/{todoId} */
   getTodosTodoId: t.procedure
     .input(z.object({ todoId: z.int().min(1) }))
     .output(TodoSchema)
     .query(({ input }) => findTodo(input.todoId) ?? notFound(input.todoId)),
+  /** DELETE /todos/{todoId} */
   deleteTodosTodoId: t.procedure
     .input(z.object({ todoId: z.int().min(1) }))
     .mutation(({ input }) => {
       if (!deleteTodo(input.todoId)) notFound(input.todoId)
     }),
+  /** PATCH /todos/{todoId} */
   patchTodosTodoId: t.procedure
     .input(
       z.object({

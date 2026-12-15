@@ -25,13 +25,23 @@ export type Source = {
   readonly code: string
   readonly program: Program
   readonly errors: readonly string[]
+  /** The block comments of the module, in source order: a line comment is not one. */
+  readonly comments: readonly Span[]
 }
 
 /** Parses a TypeScript module; one that does not parse comes back with its `errors`. */
 export function parseSource(code: string): Source {
   // oxlint-disable-next-line node/no-sync -- parses a string in memory; nothing is read or awaited
-  const { program, errors } = parseSync('module.ts', code, { lang: 'ts', sourceType: 'module' })
-  return { code, program, errors: errors.map((error) => error.message) }
+  const { program, errors, comments } = parseSync('module.ts', code, {
+    lang: 'ts',
+    sourceType: 'module',
+  })
+  return {
+    code,
+    program,
+    errors: errors.map((error) => error.message),
+    comments: comments.filter((comment) => comment.type === 'Block'),
+  }
 }
 
 /** The text of a node as its source has it, sliced by position. */

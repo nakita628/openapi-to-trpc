@@ -5,6 +5,7 @@ import { CategorySchema } from '../components'
 const t = initTRPC.create()
 
 export const categoriesRouter = t.router({
+  /** GET /categories */
   getCategories: t.procedure
     .output(Schema.toStandardSchemaV1(Schema.Array(CategorySchema)))
     .query(() => {

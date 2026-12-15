@@ -21,3 +21,19 @@ export const INPUT_EXTENSIONS = ['.yaml', '.yml', '.json', '.tsp'] as const
 
 /** Config file picked up from the working directory when neither `<input>` nor `--config` is given. */
 export const DEFAULT_CONFIG_FILE = 'openapi-to-trpc.config.ts'
+
+/**
+ * The methods of a Path Item Object that hold an operation, in the order a router lists its
+ * procedures. The generator walks them, and writes the method above a procedure, in upper case,
+ * as the comment the merge reads the operation of a procedure from.
+ */
+export const HTTP_METHODS = [
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+] as const

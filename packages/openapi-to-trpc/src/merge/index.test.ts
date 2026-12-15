@@ -10,6 +10,167 @@ const t=initTRPC.create()
 
 export const postsRouter=t.router({getPosts:t.procedure.output(z.array(PostSchema)).query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})}),postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`
 
+const stub = `query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`
+
+const head = `import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+
+const t=initTRPC.create()
+
+`
+
+/** `/users/my-profile` and `/users/my_profile`, which both spell `getUsersMyProfile`. */
+const profiles = `${head}export const usersRouter=t.router({
+/** GET /users/my-profile */
+getUsersMyProfile:t.procedure.output(z.literal('A')).${stub},
+/** GET /users/my_profile */
+getUsersMyProfile2:t.procedure.output(z.literal('B')).${stub}})`
+
+/** The same document with its two paths in the other order. */
+const reordered = `${head}export const usersRouter=t.router({
+/** GET /users/my_profile */
+getUsersMyProfile:t.procedure.output(z.literal('B')).${stub},
+/** GET /users/my-profile */
+getUsersMyProfile2:t.procedure.output(z.literal('A')).${stub}})`
+
+/** The same document without its first path. */
+const second = `${head}export const usersRouter=t.router({
+/** GET /users/my_profile */
+getUsersMyProfile:t.procedure.output(z.literal('B')).${stub}})`
+
+const shared = ['getUsersMyProfile', 'getUsersMyProfile2']
+
+const implemented = `export const usersRouter = t.router({
+  /** GET /users/my-profile */
+  getUsersMyProfile: t.procedure.output(z.string()).query(() => readA()),
+  /** GET /users/my_profile */
+  getUsersMyProfile2: t.procedure.output(z.string()).query(() => readB()),
+})
+`
+
+/** A file written before a procedure said its operation. */
+const unnamed = `export const usersRouter = t.router({
+  getUsersMyProfile: t.procedure.output(z.string()).query(() => readA()),
+  // The other spelling
+  getUsersMyProfile2: t.procedure.output(z.string()).query(() => readB()),
+})
+`
+
+/** The same code with the second procedure under a name of its own. */
+function other(code: string) {
+  return code.replace('getUsersMyProfile2', 'getUsersOther')
+}
+
+function refusal(existing: string, next: string, names: readonly string[]) {
+  try {
+    return mergeRouter(existing, next, [], names)
+  } catch (error) {
+    return error instanceof Error ? `refused: ${error.message}` : error
+  }
+}
+
+describe('mergeRouter operations', () => {
+  it('keeps each resolver with its operation when the paths of a shared name change order', () => {
+    expect(mergeRouter(implemented, reordered, [], shared))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+export const usersRouter = t.router({
+  /** GET /users/my-profile */
+  getUsersMyProfile2: t.procedure.output(z.literal('A')).query(() => readA()),
+  /** GET /users/my_profile */
+  getUsersMyProfile: t.procedure.output(z.literal('B')).query(() => readB()),
+})
+`)
+  })
+
+  it('keeps the resolver of the operation that stays when the first of a shared name leaves', () => {
+    expect(mergeRouter(implemented, second, []))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+export const usersRouter = t.router({
+  /** GET /users/my_profile */
+  getUsersMyProfile: t.procedure.output(z.literal('B')).query(() => readB()),
+})
+`)
+  })
+
+  it('refuses a procedure without a comment whose name operations share', () => {
+    expect(refusal(unnamed, profiles, shared)).toBe(
+      'refused: the procedure getUsersMyProfile does not say which operation it implements, and getUsersMyProfile is a name that more than one operation has been given: they are numbered in document order (getUsersMyProfile, getUsersMyProfile2), so after a change to the document the name alone may belong to another operation, and its resolver would be given to that one. Write the operation above the procedure, and above every procedure numbered with it, as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again. In the document as it is now, getUsersMyProfile is GET /users/my-profile.',
+    )
+  })
+
+  it('refuses a procedure without a comment when one numbered after it is about to go', () => {
+    expect(refusal(unnamed, second, [])).toBe(
+      'refused: the procedure getUsersMyProfile does not say which operation it implements, and getUsersMyProfile is a name that more than one operation has been given: they are numbered in document order (getUsersMyProfile, getUsersMyProfile2), so after a change to the document the name alone may belong to another operation, and its resolver would be given to that one. Write the operation above the procedure, and above every procedure numbered with it, as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again. In the document as it is now, getUsersMyProfile is GET /users/my_profile.',
+    )
+  })
+
+  it('writes the operation above a procedure that has no comment and a name of its own', () => {
+    expect(mergeRouter(other(unnamed), other(profiles), []))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+export const usersRouter = t.router({
+  /** GET /users/my-profile */
+getUsersMyProfile: t.procedure.output(z.literal('A')).query(() => readA()),
+  // The other spelling
+  /** GET /users/my_profile */
+getUsersOther: t.procedure.output(z.literal('B')).query(() => readB()),
+})
+`)
+  })
+
+  it('keeps a resolver under its name when its path is spelled anew, and names the new path', () => {
+    const existing = `export const usersRouter = t.router({
+  /** GET /users/myProfile */
+  getUsersMyProfile: t.procedure.output(z.string()).query(() => readB()),
+})
+`
+    expect(mergeRouter(existing, second, [])).toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+export const usersRouter = t.router({
+  /** GET /users/my_profile */
+  getUsersMyProfile: t.procedure.output(z.literal('B')).query(() => readB()),
+})
+`)
+  })
+
+  it('pairs nothing by a shared name that names another operation, and adds the new one', () => {
+    const existing = `export const usersRouter = t.router({
+  /** GET /users/myProfile */
+  getUsersMyProfile2: t.procedure.output(z.string()).query(() => readC()),
+  /** GET /users/my_profile */
+  getUsersMyProfile: t.procedure.output(z.string()).query(() => readB()),
+})
+`
+    expect(mergeRouter(existing, reordered, [], shared))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+export const usersRouter = t.router({
+  /** GET /users/my_profile */
+  getUsersMyProfile: t.procedure.output(z.literal('B')).query(() => readB()),
+/** GET /users/my-profile */
+getUsersMyProfile2:t.procedure.output(z.literal('A')).query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})
+`)
+  })
+
+  it('takes a sentence that starts with a method for no operation', () => {
+    const existing = `export const usersRouter = t.router({
+  /** GET /users/my_profile is what this answers */
+  getUsersMyProfile: t.procedure.output(z.string()).query(() => readB()),
+})
+`
+    expect(mergeRouter(existing, second, [])).toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+export const usersRouter = t.router({
+  /** GET /users/my_profile is what this answers */
+  /** GET /users/my_profile */
+getUsersMyProfile: t.procedure.output(z.literal('B')).query(() => readB()),
+})
+`)
+  })
+})
+
 describe('mergeRouter', () => {
   it('keeps the code of a file without the router and appends the generated declarations it lacks', () => {
     const existing = `import { db } from '../db'
@@ -162,7 +323,8 @@ export const postsRouter = t.router({
   ...shared,
   admin: adminRouter,
   getPosts: getPostsProcedure
-,postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})
+,
+postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})
 `)
   })
 

@@ -195,13 +195,13 @@ second. A new `src/` directory gets its own override.
 
 | Directory    | Owns                                                                                                                                                                                                                                                                                                             | Never does                                          |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `constants/` | what two layers would otherwise each spell out: `COMPONENT_NAMES`, `INPUT_EXTENSIONS`, `DEFAULT_CONFIG_FILE`                                                                                                                                                                                                     | import anything; hold what one module alone reads   |
+| `constants/` | what two layers would otherwise each spell out: `COMPONENT_NAMES`, `INPUT_EXTENSIONS`, `DEFAULT_CONFIG_FILE`, `HTTP_METHODS`                                                                                                                                                                                     | import anything; hold what one module alone reads   |
 | `utils/`     | standalone string and list functions (`capitalize`, `words`, `toKebabCase`, `looseName`, `uniqueNames`, `applyEdits`, `skipTrivia`)                                                                                                                                                                              | import anything, share a constant, call one another |
 | `context/`   | `WriteOptions`: the `format` block of the config, provided for a run and read where a file is written                                                                                                                                                                                                            | import anything of the project                      |
 | `format/`    | `fmt`: generated TypeScript through oxfmt, the defaults of openapi-to-trpc and the `format` of the config over them; `FormatError`                                                                                                                                                                               | read the config or a service                        |
 | `file/`      | `mkdir`, `exists`, `isFile`, `readdir`, `readFile`, `writeFile` on the `FileSystem` service: a missing file or directory is an answer, and an identical write is skipped                                                                                                                                         | delete a file; import `node:fs`                     |
 | `openapi/`   | `parseOpenAPI`: a document through oas-truth, as an Effect; `OpenAPIError`                                                                                                                                                                                                                                       | generate anything                                   |
-| `helper/`    | `syntax.ts`: a TypeScript module parsed with oxc-parser, and what a caller reads off its tree (top-level variables, imports, object properties, method calls)                                                                                                                                                    | know what a router is                               |
+| `helper/`    | `syntax.ts`: a TypeScript module parsed with oxc-parser, and what a caller reads off its tree (top-level variables, imports, object properties, method calls, block comments)                                                                                                                                    | know what a router is                               |
 | `emit/`      | `emit`: formats code as the `WriteOptions` of the run ask and writes it, creating its directory                                                                                                                                                                                                                  | know what the code is                               |
 | `config/`    | the config schema, `defineConfig`, `parseConfig`, `readConfig`, `ConfigError`                                                                                                                                                                                                                                    | import anything but `constants`                     |
 | `generator/` | code builders: `components.ts` (every component kind, imports), `router.ts` (procedures, routers, `appRouter`, router types), `library.ts` (what each validator library needs on top of oas-truth), `client.ts` (the typed tRPC client) — string in, string out                                                  | touch the filesystem or run an Effect               |
@@ -227,7 +227,12 @@ package with the oas-truth update that releases it.
 Router files (`<output>/<resource>.ts`) are read back and edited in place, the way hono-takibi
 merges its handler files: each procedure's `.input()` / `.output()` and the imports of every
 module the generator imports are regenerated, a new operation gets a stub and a procedure whose
-operation left the document is removed. Everything else is the user's and kept — resolvers, the
+operation left the document is removed. A procedure is matched with its operation by the comment
+the generator writes above it (`/** GET /users/{id} */`, the method and the path of the
+document), and takes the name the operation has now: a name two operations share is numbered in
+document order, so the name alone does not say whose a resolver is. Without the comment a
+procedure is matched by name, and refused when that name is a shared one. Every router file is
+merged before the first file is written, so a refused merge leaves the output as it was. Everything else is the user's and kept — resolvers, the
 procedure a chain builds on (middleware), `.use()` / `.meta()`, comments, other router entries,
 other imports and code (a customized `initTRPC`, helpers).
 
@@ -240,7 +245,8 @@ error and the run fails without writing the file.
 - Never delete, empty or blindly overwrite a router file — not in a cleanup, not on a config
   change.
 - A change to what a router file looks like must keep `mergeRouter` able to find the router
-  object, the resolvers and the `.input()` / `.output()` calls; add a merge test when the emitted
+  object, the resolvers, the comment that names each operation and the `.input()` / `.output()`
+  calls; add a merge test when the emitted
   structure changes.
 
 Every other output (`<output>/index.ts`, the components, the router types, the client) is the generator's
@@ -358,8 +364,8 @@ Effect-specific shapes are in the Effect rule.
 
 ### Errors and async
 
-- Fail through the Effect error channel (see the Effect rule). The one throw in `src` is the pure
-  generator's, turned into a `GenerateError` by `core`.
+- Fail through the Effect error channel (see the Effect rule). The throws in `src` are the pure
+  generator's and the pure merge's, turned into a `GenerateError` by `core`.
 - A catch binding is named **`error`** (`unicorn/catch-error-name`).
 - No floating promises. A deliberate fire-and-forget is `void promise`.
 - **No `async` function and no `await` in `src`** (`oxc/no-async-await`): a promise is met once,
@@ -431,7 +437,9 @@ export function readThing(input: string) {
   config that is missing and was never asked for into the help (`CliError.ShowHelp`).
 - `src/generator` is pure and has no error channel: a construct it cannot translate throws an
   `Error` with the sentence to show, and `core` turns it into a `GenerateError` through
-  `Effect.try`. No other code throws.
+  `Effect.try`. `src/merge` is pure too, and throws the same way for the one merge it refuses
+  (a procedure whose operation its name does not tell); `core` puts the file in front of the
+  sentence. No other code throws.
 - Absorb only the failure you mean. `src/file` answers "the file is not there yet" by the
   reason of the `PlatformError` (`error.reason._tag === 'NotFound'`): `readFile` with `null`,
   `readdir` with no entry. Any other failure stays a failure, so a router file that is there

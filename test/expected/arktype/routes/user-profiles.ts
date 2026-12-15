@@ -5,6 +5,7 @@ import { UserSchema } from '../schemas'
 const t = initTRPC.create()
 
 export const userProfilesRouter = t.router({
+  /** GET /user-profiles/{userId} */
   getUserProfilesUserId: t.procedure
     .input(type({ userId: 'string.uuid' }))
     .output(type({ user: UserSchema, 'bio?': 'string' }))

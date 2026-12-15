@@ -23,7 +23,7 @@ export class GenerateError extends Data.TaggedError('GenerateError')<{
 /**
  * Parses `config.input`, generates every file and writes them one at a time, stopping at the
  * first failure, formatted with the `format` block of the config. Router files are merged into
- * what is already there. The `FileSystem` everything writes through comes from the caller's
+ * what is already there, all of them before anything is written. The `FileSystem` everything writes through comes from the caller's
  * environment.
  */
 export function openapiToTrpc(
@@ -43,7 +43,10 @@ export function openapiToTrpc(
       catch: (cause) =>
         new GenerateError({ message: cause instanceof Error ? cause.message : String(cause) }),
     })
-    yield* Effect.forEach(files, writeFile, { discard: true })
+    // Every router file is merged before the first file is written: a merge that is refused
+    // leaves the output as it was.
+    const merged = yield* Effect.forEach(files, mergeFile)
+    yield* Effect.forEach(merged, (file) => emit(file.code, file.path), { discard: true })
     return `openapi-to-trpc: ${config.input} (${config.schema})`
   }).pipe(Effect.provideService(WriteOptions, { format: config.format ?? {} }))
 }
@@ -78,16 +81,23 @@ function readRouterFiles(directory: string) {
 }
 
 /**
- * Writes one file. A router file is first merged into what is already there, so the
+ * The code to write for one file. A router file is merged into what is already there, so the
  * hand-written parts of it survive; one that cannot be read fails the run rather than being
- * overwritten.
+ * overwritten, and so does one the merge refuses, with the sentence the merge says why in.
  */
-function writeFile(file: GeneratedFile) {
+function mergeFile(file: GeneratedFile) {
   return Effect.gen(function* () {
-    if (file.merge === undefined) return yield* emit(file.code, file.path)
+    const { merge } = file
+    if (merge === undefined) return file
     const existing = yield* readFile(file.path)
-    const code =
-      existing === null ? file.code : mergeRouter(existing, file.code, file.merge.components)
-    return yield* emit(code, file.path)
+    if (existing === null) return file
+    const code = yield* Effect.try({
+      try: () => mergeRouter(existing, file.code, merge.components, merge.shared),
+      catch: (cause) =>
+        new GenerateError({
+          message: `${path.relative(process.cwd(), file.path)}: ${cause instanceof Error ? cause.message : String(cause)}`,
+        }),
+    })
+    return { path: file.path, code }
   })
 }

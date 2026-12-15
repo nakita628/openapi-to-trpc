@@ -19,6 +19,7 @@ import {
   makeRouterFileNames,
   makeRouterTypes,
 } from '../generator/router.js'
+import type { Procedure } from '../generator/router.js'
 import { matchRouterFiles } from './match.js'
 
 export type GeneratedFile = {
@@ -26,9 +27,10 @@ export type GeneratedFile = {
   readonly code: string
   /**
    * Router files keep the hand-written parts of an existing file (see `mergeRouter`).
-   * `components` are the generated component modules the file imports, as it names them.
+   * `components` are the generated component modules the file imports, as it names them, and
+   * `shared` the procedures whose name more than one operation of the router spells.
    */
-  readonly merge?: { readonly components: readonly string[] }
+  readonly merge?: { readonly components: readonly string[]; readonly shared: readonly string[] }
 }
 
 type Target = {
@@ -59,7 +61,11 @@ type ImportOf = (from: string, file: string, target: ImportTarget, relative?: bo
 type SchemasImport = (from: string, file: string) => () => string
 
 /** A router of the document: its name, the file it is in (without `.ts`) and its procedures. */
-type Router = { readonly router: string; readonly file: string; readonly list: readonly string[] }
+type Router = {
+  readonly router: string
+  readonly file: string
+  readonly list: readonly Procedure[]
+}
 
 /**
  * Every file to write, as unformatted code keyed by absolute path. `packageRoot` tells which
@@ -141,7 +147,7 @@ function makeSchemasImport(targets: readonly Target[], importOf: ImportOf): Sche
 
 /** Each router with its procedures and the file it is in (see `matchRouterFiles`). */
 function assignRouterFiles(
-  procedures: ReadonlyMap<string, readonly string[]>,
+  procedures: ReadonlyMap<string, readonly Procedure[]>,
   fileNameCase: Config['fileNameCase'],
   existing: ReadonlyMap<string, string>,
   reserved: ReadonlySet<string>,
@@ -175,7 +181,8 @@ function makeRouterFile(
   const code = makeModule(makeRouter(router, list), context, from, [
     "import {initTRPC,TRPCError} from '@trpc/server'",
   ])
-  return { path: file, code, merge: { components: [from()] } }
+  const shared = list.filter((procedure) => procedure.shared).map((procedure) => procedure.name)
+  return { path: file, code, merge: { components: [from()], shared } }
 }
 
 /** One file per target, or for a split target one file per entry plus an index.ts barrel. */

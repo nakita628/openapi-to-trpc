@@ -92,6 +92,7 @@ import { CreatePostSchema, PostSchema } from '../components'
 const t = initTRPC.create()
 
 export const postsRouter = t.router({
+  /** GET /posts */
   getPosts: t.procedure
     .input(
       v.object({
@@ -102,18 +103,21 @@ export const postsRouter = t.router({
     .query(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts */
   postPosts: t.procedure
     .input(CreatePostSchema)
     .output(PostSchema)
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** GET /posts/{postId} */
   getPostsPostId: t.procedure
     .input(v.object({ postId: v.pipe(v.number(), v.integer(), v.minValue(1)) }))
     .output(PostSchema)
     .query(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** PUT /posts/{postId} */
   putPostsPostId: t.procedure
     .input(
       v.object({
@@ -125,11 +129,13 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** DELETE /posts/{postId} */
   deletePostsPostId: t.procedure
     .input(v.object({ postId: v.pipe(v.number(), v.integer(), v.minValue(1)) }))
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** PUT /posts/{postId}/tags */
   putPostsPostIdTags: t.procedure
     .input(v.object({ postId: v.pipe(v.number(), v.integer()), body: v.array(v.string()) }))
     .mutation(() => {
