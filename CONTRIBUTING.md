@@ -214,9 +214,11 @@ second. A new `src/` directory gets its own override.
 `parseOpenAPI`, `makeAdapter` (the zod / valibot / arktype / effect expression builders), the
 `make*Declarations` builders for every non-schema component kind (one declaration per entry,
 which a target bundles into one file or splits), `makeSchemaDeclarations` for
-`components.schemas` and the naming helpers (`makeSchemaIdentifiers`, `declarationFileName`,
-`toIdentifierPascalCase`, `schemaRefToName`, `makeSafeKey`, `isRecord`) are imported from
-`oas-truth`. `schema-truth` is oas-truth's dependency, not this package's. Both are developed in
+`components.schemas`, the resolvers that follow a parameter, a request body or a response to the
+object its `$ref` names (`resolveParameter`, `resolveRequestBody`, `resolveResponse`) and the
+naming helpers (`makeSchemaIdentifiers`, `declarationFileName`, `toIdentifierPascalCase`,
+`schemaRefToName`, `makeSafeKey`, `isRecord`) are imported from `oas-truth`. `schema-truth` is
+oas-truth's dependency, not this package's. Both are developed in
 [nakita628/truth](https://github.com/nakita628/truth). Do not reimplement them here, and do not
 work around a bug or a gap in them either: a problem whose cause is there is reported there as an
 issue and fixed there (Fix a generator bug in the playbooks says how), and the fix reaches this

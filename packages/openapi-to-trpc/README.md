@@ -144,6 +144,7 @@ A new router whose filename is taken, by another router (`/userAPIKeys` and `/us
 
 - `GET` becomes a `query`, every other method a `mutation`; the procedure is named `<method><Path>` (`getUsersUserId`). Two operations of a router whose paths spell the same name (`/groups/{id}/epics` and `/groups/{id}/-/epics`) keep it for the first in the document and number the others: `getGroupsIdEpics2`.
 - A path item that is a `$ref` is read where it points, under `components.pathItems` (`#/components/pathItems/<name>`). One that cannot be followed fails generation with a message that names the path.
+- A parameter, a request body or a response that is a `$ref` is read where it points, through an alias of another component too (`PageSize: { $ref: '#/components/parameters/Limit', description: 'Page size' }`). One that cannot be followed fails generation with a message that names the operation.
 - The comment above a procedure (`/** GET /users/{userId} */`) names its operation: the method, and the path as the document spells it. It is how a procedure of your file is matched with its operation on the next run, so leave it where it is.
 - The input merges path and query parameters with the JSON request body. An object body is flattened next to the parameters; any other body goes under `body`. Header and cookie parameters are left to your tRPC context.
 - The output is the first `2xx` JSON response.
@@ -284,6 +285,8 @@ export default defineConfig({
 ```
 
 Recursive schemas (self or mutual `$ref` cycles) are supported for every validator library.
+
+The code extensions of oas-truth and schema-truth (`x-codec`, `x-transform`, `x-refine`, …) are not read, so no text of the document becomes code in the generated files.
 
 ## Client
 

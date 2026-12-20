@@ -79,6 +79,158 @@ export const itemsRouter=t.router({
 /** POST /items */
 postItems:t.procedure.input(z.object({q:z.string().exactOptional()})).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
   })
+
+  it('follows a parameter, a request body and a response that are aliases of another component', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.1.0',
+        info: { title: 'Pets', version: '1' },
+        paths: {
+          '/pets': {
+            get: {
+              parameters: [{ $ref: '#/components/parameters/PageSize' }],
+              responses: { '200': { $ref: '#/components/responses/Listed' } },
+            },
+            post: {
+              requestBody: { $ref: '#/components/requestBodies/NewPet' },
+              responses: { '204': { description: 'none' } },
+            },
+          },
+        },
+        components: {
+          parameters: {
+            Limit: { name: 'limit', in: 'query', schema: { type: 'integer' } },
+            PageSize: { $ref: '#/components/parameters/Limit', description: 'Page size' },
+          },
+          requestBodies: {
+            Pet: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['name'],
+                    properties: { name: { type: 'string' } },
+                  },
+                },
+              },
+            },
+            NewPet: { $ref: '#/components/requestBodies/Pet', description: 'For creation' },
+          },
+          responses: {
+            Pets: {
+              description: 'Pets',
+              content: {
+                'application/json': { schema: { type: 'array', items: { type: 'string' } } },
+              },
+            },
+            Listed: { $ref: '#/components/responses/Pets', description: 'Listed' },
+          },
+        },
+      },
+      config({}),
+    )
+    expect(files.find((file) => file.path.endsWith('routes/pets.ts'))?.code)
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+
+const t=initTRPC.create()
+
+export const petsRouter=t.router({
+/** GET /pets */
+getPets:t.procedure.input(z.object({limit:z.int().exactOptional()})).output(z.array(z.string())).query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})}),
+/** POST /pets */
+postPets:t.procedure.input(z.object({name:z.string()})).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`)
+  })
+
+  it.each<[string, Operation, string]>([
+    [
+      'a parameter',
+      { parameters: [{ $ref: '#/components/parameters/Gone' }] },
+      'GET /pets: a parameter cannot be resolved (Unresolved parameter reference: #/components/parameters/Gone). A parameter is a Parameter Object, or a $ref to one in the same document.',
+    ],
+    [
+      'a request body',
+      { requestBody: { $ref: '#/components/requestBodies/Loop' } },
+      'GET /pets: the request body cannot be resolved (Cyclic request body reference: #/components/requestBodies/Loop -> #/components/requestBodies/Loop). A request body is a Request Body Object, or a $ref to one in the same document.',
+    ],
+    [
+      'a response',
+      { responses: { '200': { $ref: '#/components/responses/Gone' } } },
+      'GET /pets: the 200 response cannot be resolved (Unresolved response reference: #/components/responses/Gone). A response is a Response Object, or a $ref to one in the same document.',
+    ],
+  ])('fails on %s whose $ref cannot be followed', (_, get, message) => {
+    expect(
+      failure({
+        openapi: '3.1.0',
+        info: { title: 'Pets', version: '1' },
+        paths: { '/pets': { get } },
+        components: { requestBodies: { Loop: { $ref: '#/components/requestBodies/Loop' } } },
+      }),
+    ).toBe(message)
+  })
+})
+
+describe('makeFiles code extensions', () => {
+  it('writes no code extension of the document into a validator', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.1.0',
+        info: { title: 'Tags', version: '1' },
+        paths: {
+          '/tags': {
+            post: {
+              requestBody: {
+                content: {
+                  'application/json': {
+                    schema: {
+                      type: 'object',
+                      properties: {
+                        name: {
+                          type: 'string',
+                          'x-transform': '.transform((name) => name.trim())',
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: {
+                '200': {
+                  description: 'ok',
+                  content: { 'application/json': { schema: { $ref: '#/components/schemas/Tag' } } },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Tag: { type: 'string', 'x-codec': 'z.string().transform((tag) => tag.toUpperCase())' },
+          },
+        },
+      },
+      config({}),
+    )
+    expect(
+      files.flatMap((file) => (file.path.endsWith('routes/index.ts') ? [] : [file.code])),
+    ).toStrictEqual([
+      `import * as z from 'zod'
+
+export const TagSchema=z.string()
+
+export type TagSchema=z.infer<typeof TagSchema>`,
+      `import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {TagSchema} from '../components'
+
+const t=initTRPC.create()
+
+export const tagsRouter=t.router({
+/** POST /tags */
+postTags:t.procedure.input(z.object({name:z.string().exactOptional()})).output(TagSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`,
+    ])
+  })
 })
 
 describe('makeFiles paths', () => {

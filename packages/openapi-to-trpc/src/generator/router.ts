@@ -1,4 +1,10 @@
-import { isRecord, schemaRefToName } from 'oas-truth'
+import {
+  isRecord,
+  resolveParameter,
+  resolveRequestBody,
+  resolveResponse,
+  schemaRefToName,
+} from 'oas-truth'
 import type {
   OpenAPI,
   Operation,
@@ -51,25 +57,27 @@ export function makeProcedures(
       return HTTP_METHODS.flatMap((method) => {
         const operation = item[method]
         if (operation === undefined) return []
+        const label = `${method.toUpperCase()} ${path}`
         const input = makeInput(
           openapi,
+          label,
           [...(item.parameters ?? []), ...(operation.parameters ?? [])],
           operation.requestBody,
         )
-        const output = makeOutput(openapi, operation.responses)
+        const output = makeOutput(openapi, label, operation.responses)
         const refused = [input, output]
           .map((schema) => findRefusedKey(openapi, schema))
           .find(Boolean)
         if (refused !== undefined) {
           throw new Error(
-            `${method.toUpperCase()} ${path}: the property ${JSON.stringify(refused)} cannot be sent. superjson, the transformer of the generated appRouter and client, refuses the keys "__proto__", "constructor" and "prototype": rename the property.`,
+            `${label}: the property ${JSON.stringify(refused)} cannot be sent. superjson, the transformer of the generated appRouter and client, refuses the keys "__proto__", "constructor" and "prototype": rename the property.`,
           )
         }
         return [
           {
             router: makeRouterName(path),
             name: `${method}${words(path).map(capitalize).join('')}`,
-            operation: `${method.toUpperCase()} ${path}`,
+            operation: label,
             chain: makeChain(context, method, input, output),
           },
         ]
@@ -258,27 +266,43 @@ export type RouterOutputs=inferRouterOutputs<typeof appRouter>`
 }
 
 /**
- * The path and query parameters of an operation, each `$ref` followed. An operation-level
- * parameter overrides a path-level one with the same location and name.
+ * The path and query parameters of an operation, each `$ref` followed to the Parameter Object
+ * it names, through an alias in `components.parameters` too. An operation-level parameter
+ * overrides a path-level one with the same location and name. A reference that cannot be
+ * followed fails generation: read as no parameter, it would leave the input unchecked.
  */
-function resolveParameters(openapi: OpenAPI, parameters: readonly (Parameter | Reference)[]) {
+function resolveParameters(
+  openapi: OpenAPI,
+  operation: string,
+  parameters: readonly (Parameter | Reference)[],
+) {
   const resolved = parameters.flatMap((p) => {
-    const param =
-      typeof p.$ref === 'string' ? openapi.components?.parameters?.[schemaRefToName(p.$ref)] : p
-    return param !== undefined && 'name' in param && (param.in === 'path' || param.in === 'query')
-      ? [[`${param.in}:${param.name}`, param] as const]
+    const param = resolveParameter(p, openapi)
+    if (!param.ok) {
+      throw new Error(
+        `${operation}: a parameter cannot be resolved (${param.error}). A parameter is a Parameter Object, or a $ref to one in the same document.`,
+      )
+    }
+    const { value } = param
+    return value.in === 'path' || value.in === 'query'
+      ? [[`${value.in}:${value.name}`, value] as const]
       : []
   })
   return [...new Map(resolved).values()]
 }
 
-/** The schema of the JSON request body of an operation, its `$ref` followed. */
-function bodySchema(openapi: OpenAPI, requestBody: RequestBody | Reference | undefined) {
-  const body =
-    requestBody !== undefined && '$ref' in requestBody && typeof requestBody.$ref === 'string'
-      ? openapi.components?.requestBodies?.[schemaRefToName(requestBody.$ref)]
-      : requestBody
-  return body !== undefined && 'content' in body ? jsonSchema(body.content) : undefined
+/**
+ * The schema of the JSON request body of an operation, its `$ref` followed to the Request Body
+ * Object it names. A reference that cannot be followed fails generation, as for a parameter.
+ */
+function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBody | Reference) {
+  const body = resolveRequestBody(requestBody, openapi)
+  if (!body.ok) {
+    throw new Error(
+      `${operation}: the request body cannot be resolved (${body.error}). A request body is a Request Body Object, or a $ref to one in the same document.`,
+    )
+  }
+  return jsonSchema(body.value.content)
 }
 
 /**
@@ -310,30 +334,38 @@ function mergeBody(
 /** One input object for a procedure: its path and query parameters, and its JSON body. */
 function makeInput(
   openapi: OpenAPI,
+  operation: string,
   parameters: readonly (Parameter | Reference)[],
   requestBody: RequestBody | Reference | undefined,
 ): Schema | undefined {
-  const params = resolveParameters(openapi, parameters)
+  const params = resolveParameters(openapi, operation, parameters)
   const properties = Object.fromEntries(
     params.flatMap((p) => (isRecord(p.schema) ? [[p.name, p.schema]] : [])),
   )
   const required = params.filter((p) => p.in === 'path' || p.required === true).map((p) => p.name)
-  const body = bodySchema(openapi, requestBody)
+  const body = requestBody === undefined ? undefined : bodySchema(openapi, operation, requestBody)
   if (Object.keys(properties).length === 0) return body
   if (body === undefined) return { type: 'object', properties, required }
   return mergeBody(openapi, properties, required, body)
 }
 
-function makeOutput(openapi: OpenAPI, responses: Operation['responses']) {
+/**
+ * The output of a procedure: the schema of the first `2xx` JSON response, each response's
+ * `$ref` followed to the Response Object it names. A reference that cannot be followed fails
+ * generation: read as no output, the merge would remove the `.output()` of the procedure.
+ */
+function makeOutput(openapi: OpenAPI, operation: string, responses: Operation['responses']) {
   return Object.entries(responses ?? {})
     .filter(([status]) => /^2(?:\d\d|XX)$/u.test(status))
-    .map(([, response]) =>
-      jsonSchema(
-        typeof response.$ref === 'string'
-          ? openapi.components?.responses?.[schemaRefToName(response.$ref)]?.content
-          : response.content,
-      ),
-    )
+    .map(([status, response]) => {
+      const resolved = resolveResponse(response, openapi)
+      if (!resolved.ok) {
+        throw new Error(
+          `${operation}: the ${status} response cannot be resolved (${resolved.error}). A response is a Response Object, or a $ref to one in the same document.`,
+        )
+      }
+      return jsonSchema(resolved.value.content)
+    })
     .find((schema) => schema !== undefined)
 }
 
