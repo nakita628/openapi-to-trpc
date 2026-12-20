@@ -32,6 +32,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Post'
+  /posts/search:
+    get:
+      summary: Search posts
+      parameters:
+        # A query parameter may be given by the JSON it holds instead of a schema.
+        - name: filter
+          in: query
+          required: true
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - q
+                properties:
+                  q:
+                    type: string
+                    minLength: 1
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            # A media type is read in any case and without its parameters.
+            Application/JSON; charset=utf-8:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Post'
   /posts/{postId}:
     parameters:
       - name: postId

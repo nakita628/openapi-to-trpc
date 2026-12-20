@@ -37,6 +37,34 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** GET /posts/search */
+  getPostsSearch: t.procedure
+    .input(
+      type({
+        filter: type({
+          q: type('string').narrow(
+            (data, ctx) =>
+              globalThis.Array.from(data).length >= 1 ||
+              ctx.reject({
+                code: 'minLength',
+                rule: 1,
+                actual: globalThis.String(globalThis.Array.from(data).length),
+              }),
+          ),
+        }),
+        'limit?': 'number.integer >= 1 & number.integer <= 100',
+      }).and(
+        type('object').narrow(
+          (data, ctx) =>
+            (!globalThis.Array.isArray(data) && typeof data !== 'function') ||
+            ctx.mustBe('an object'),
+        ),
+      ),
+    )
+    .output(type(PostSchema).array())
+    .query(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
   /** PUT /posts/{postId} */
   putPostsPostId: t.procedure
     .input(

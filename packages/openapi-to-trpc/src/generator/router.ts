@@ -331,6 +331,23 @@ function mergeBody(
   }
 }
 
+/**
+ * The schema a path or query parameter is checked against: its own, or the schema of its
+ * `content` (a map of one media type) when that media type is JSON, as the value it describes
+ * is what a procedure takes. Any other media type describes a text the input of a procedure
+ * never holds, so a parameter given by one fails generation rather than go unchecked.
+ */
+function parameterSchema(operation: string, param: Parameter): Schema | undefined {
+  if (isRecord(param.schema)) return param.schema
+  const mediaTypes = Object.keys(param.content ?? {})
+  if (mediaTypes.length > 0 && !mediaTypes.some(isJsonMediaType)) {
+    throw new Error(
+      `${operation}: the ${param.in} parameter ${JSON.stringify(param.name)} is given by ${mediaTypes.map((mediaType) => JSON.stringify(mediaType)).join(', ')} content, which a procedure cannot take: its input is JSON. Give the parameter a schema, or JSON content.`,
+    )
+  }
+  return jsonSchema(param.content)
+}
+
 /** One input object for a procedure: its path and query parameters, and its JSON body. */
 function makeInput(
   openapi: OpenAPI,
@@ -338,11 +355,16 @@ function makeInput(
   parameters: readonly (Parameter | Reference)[],
   requestBody: RequestBody | Reference | undefined,
 ): Schema | undefined {
-  const params = resolveParameters(openapi, operation, parameters)
+  // Each parameter's property and its required flag are read together, from one list.
+  const params = resolveParameters(openapi, operation, parameters).map((param) => ({
+    name: param.name,
+    schema: parameterSchema(operation, param),
+    required: param.in === 'path' || param.required === true,
+  }))
   const properties = Object.fromEntries(
-    params.flatMap((p) => (isRecord(p.schema) ? [[p.name, p.schema]] : [])),
+    params.flatMap((p) => (p.schema === undefined ? [] : [[p.name, p.schema]])),
   )
-  const required = params.filter((p) => p.in === 'path' || p.required === true).map((p) => p.name)
+  const required = params.filter((p) => p.required).map((p) => p.name)
   const body = requestBody === undefined ? undefined : bodySchema(openapi, operation, requestBody)
   if (Object.keys(properties).length === 0) return body
   if (body === undefined) return { type: 'object', properties, required }
@@ -370,14 +392,29 @@ function makeOutput(openapi: OpenAPI, operation: string, responses: Operation['r
 }
 
 /**
- * The schema of the JSON media type, if it has one. A document can say `schema: null` for a
- * media type without a schema, which the type does not show: that is no schema.
+ * The schema of the first JSON media type of `content`, if it has one. A document can say
+ * `schema: null` for a media type without a schema, which the type does not show: that is no
+ * schema.
  */
 function jsonSchema(content: RequestBody['content']): Schema | undefined {
-  const media = Object.entries(content ?? {}).find(([type]) => /\bjson\b/u.test(type))?.[1]
+  const media = Object.entries(content ?? {}).find(([type]) => isJsonMediaType(type))?.[1]
   return media !== undefined && 'schema' in media && isRecord(media.schema)
     ? media.schema
     : undefined
+}
+
+/**
+ * Whether a media type holds a JSON document: `application/json` or a `+json` subtype
+ * (`application/problem+json`). A media type is compared as RFC 9110 says, by its type and
+ * subtype in any case, without its parameters: `application/JSON; charset=utf-8` is JSON, and
+ * `text/plain; profile=json` is not.
+ */
+function isJsonMediaType(mediaType: string): boolean {
+  const essence = mediaType
+    .replace(/;[\s\S]*$/u, '')
+    .trim()
+    .toLowerCase()
+  return /^[^/]+\/(?:[^/]+\+)?json$/u.test(essence)
 }
 
 /** `users` for `/users/{id}`, `userProfiles` for `/user-profiles`, `root` for `/` or `/{id}`. */

@@ -5,7 +5,7 @@ import path from 'node:path'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect } from 'effect'
 import { parseOpenAPI } from 'oas-truth'
-import type { OpenAPI, Operation } from 'oas-truth'
+import type { Content, OpenAPI, Operation, Schema } from 'oas-truth'
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 
 import { parseConfig } from '../config/index.js'
@@ -168,6 +168,115 @@ postPets:t.procedure.input(z.object({name:z.string()})).mutation(()=>{throw new 
         components: { requestBodies: { Loop: { $ref: '#/components/requestBodies/Loop' } } },
       }),
     ).toBe(message)
+  })
+})
+
+/** The last line of `POST /pets`, whose request body and 200 response have the content given. */
+const petsProcedure = (content: Content) =>
+  makeFiles(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Pets', version: '1' },
+      paths: {
+        '/pets': {
+          post: {
+            requestBody: { required: true, content },
+            responses: { '200': { description: 'ok', content } },
+          },
+        },
+      },
+    },
+    config({}),
+  )
+    .find((file) => file.path.endsWith('routes/pets.ts'))
+    ?.code.split('\n')
+    .at(-1)
+
+describe('makeFiles media types', () => {
+  const name: Schema = {
+    type: 'object',
+    required: ['name'],
+    properties: { name: { type: 'string' } },
+  }
+
+  it.each(['application/json', 'application/JSON', 'application/problem+json; charset=utf-8'])(
+    'reads %s as JSON in a request body and in a response',
+    (mediaType) => {
+      expect(petsProcedure({ [mediaType]: { schema: name } })).toBe(
+        "postPets:t.procedure.input(z.object({name:z.string()})).output(z.object({name:z.string()})).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})",
+      )
+    },
+  )
+
+  it('reads past a media type that is not JSON though a parameter of it says json', () => {
+    expect(
+      petsProcedure({
+        'text/plain; profile=json': { schema: { type: 'string' } },
+        'application/json': { schema: name },
+      }),
+    ).toBe(
+      "postPets:t.procedure.input(z.object({name:z.string()})).output(z.object({name:z.string()})).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})",
+    )
+  })
+})
+
+/** The last line of `GET /items`, with the parameters and the components given. */
+const itemsProcedure = (
+  parameters: NonNullable<Operation['parameters']>,
+  components: OpenAPI['components'] = {},
+) =>
+  makeFiles(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Items', version: '1' },
+      paths: { '/items': { get: { parameters, responses: { '200': { description: 'OK' } } } } },
+      components,
+    },
+    config({}),
+  )
+    .find((file) => file.path.endsWith('routes/items.ts'))
+    ?.code.split('\n')
+    .at(-1)
+
+describe('makeFiles content parameters', () => {
+  const filter = {
+    name: 'filter',
+    in: 'query',
+    required: true,
+    content: {
+      'application/json': {
+        schema: {
+          type: 'object',
+          required: ['q'],
+          properties: { q: { type: 'string', minLength: 1 } },
+        },
+      },
+    },
+  } as const
+  const limit = { name: 'limit', in: 'query', schema: { type: 'integer' } } as const
+
+  it.each([
+    ['inline', [filter, limit], {}],
+    [
+      'under components.parameters',
+      [{ $ref: '#/components/parameters/Filter' }, limit],
+      { parameters: { Filter: filter } },
+    ],
+  ] as const)(
+    'reads a query parameter given by JSON content under its own name, %s',
+    (_, parameters, components) => {
+      expect(itemsProcedure(parameters, components)).toBe(
+        "getItems:t.procedure.input(z.object({filter:z.object({q:z.string().min(1)}),limit:z.int().exactOptional()})).query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})",
+      )
+    },
+  )
+
+  it('fails on a query parameter given by content that is not JSON', () => {
+    expect(() =>
+      itemsProcedure([{ ...filter, content: { 'text/csv': { schema: { type: 'string' } } } }]),
+    ).toThrow(
+      'GET /items: the query parameter "filter" is given by "text/csv" content, which a procedure cannot take: its input is JSON. Give the parameter a schema, or JSON content.',
+    )
   })
 })
 
@@ -1691,6 +1800,18 @@ export const postsRouter = t.router({
     .input(CreatePostSchema)
     .output(PostSchema)
     .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  /** GET /posts/search */
+  getPostsSearch: t.procedure
+    .input(
+      z.object({
+        filter: z.object({ q: z.string().min(1) }),
+        limit: z.int().min(1).max(100).exactOptional(),
+      }),
+    )
+    .output(z.array(PostSchema))
+    .query(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
   /** GET /posts/{postId} */

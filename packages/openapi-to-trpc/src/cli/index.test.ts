@@ -110,6 +110,18 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** GET /posts/search */
+  getPostsSearch: t.procedure
+    .input(
+      v.object({
+        filter: v.object({ q: v.pipe(v.string(), v.minCodePoints(1)) }),
+        limit: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100))),
+      }),
+    )
+    .output(v.array(PostSchema))
+    .query(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
   /** GET /posts/{postId} */
   getPostsPostId: t.procedure
     .input(v.object({ postId: v.pipe(v.number(), v.integer(), v.minValue(1)) }))
