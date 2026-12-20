@@ -48,6 +48,34 @@ describe('generated routers', () => {
   )
 
   it.each(['zod', 'valibot', 'arktype', 'effect'])(
+    'keep every field of a body flattened next to a parameter with %s',
+    async (schema) => {
+      const { appRouter } = await import(`./__generated__/${schema}/routes/index.ts`)
+      const caller = appRouter.createCaller({})
+      const label = { postId: 1, name: 'n', toString: 'x', valueOf: null }
+      // The resolver answers what the validator handed it.
+      await expect(caller.posts.postPostsPostIdLabels(label)).resolves.toStrictEqual(label)
+      await expect(
+        caller.posts.postPostsPostIdLabels({ ...label, valueOf: 'y' }),
+      ).resolves.toStrictEqual({ ...label, valueOf: 'y' })
+      const invalid: readonly object[] = [
+        { postId: 1, toString: 'x', valueOf: null },
+        { ...label, name: '' },
+        { postId: 1, name: 'n', valueOf: null },
+        { postId: 1, name: 'n', toString: 'x' },
+        { ...label, postId: 0 },
+      ]
+      await Promise.all(
+        invalid.map((input) =>
+          expect(caller.posts.postPostsPostIdLabels(input)).rejects.toMatchObject({
+            code: 'BAD_REQUEST',
+          }),
+        ),
+      )
+    },
+  )
+
+  it.each(['zod', 'valibot', 'arktype', 'effect'])(
     'load recursive schemas with %s',
     async (schema) => {
       const { appRouter } = await import(`./__generated__/recursive/${schema}/routes/index.ts`)

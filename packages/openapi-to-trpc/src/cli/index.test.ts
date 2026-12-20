@@ -153,6 +153,29 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts/{postId}/labels */
+  postPostsPostIdLabels: t.procedure
+    .input(
+      v.intersect([
+        v.looseObject({
+          postId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+          toString: v.pipe(
+            v.unknown(),
+            v.transform((input) => (typeof input === 'function' ? undefined : input)),
+            v.string(),
+          ),
+          valueOf: v.pipe(
+            v.unknown(),
+            v.transform((input) => (typeof input === 'function' ? undefined : input)),
+            v.nullable(v.string()),
+          ),
+        }),
+        v.object({ name: v.pipe(v.string(), v.minCodePoints(1)) }),
+      ]),
+    )
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
 })
 `)
   })

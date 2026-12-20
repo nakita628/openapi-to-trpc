@@ -51,7 +51,8 @@ const ENVIRONMENT: {
 }
 
 // A router file a user already wrote: one resolver, which answers a `Post` whose int64 `views`
-// the output validator decodes into a `bigint`. Generating merges the rest of the router into it.
+// the output validator decodes into a `bigint`, and one that answers the input it is given.
+// Generating merges the rest of the router into it.
 const POSTS = `import { initTRPC } from '@trpc/server'
 
 const t = initTRPC.create()
@@ -63,6 +64,7 @@ export const postsRouter = t.router({
     author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
     views: 5,
   })),
+  postPostsPostIdLabels: t.procedure.mutation(({ input }) => input),
 })
 `
 

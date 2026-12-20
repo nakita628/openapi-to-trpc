@@ -280,6 +280,243 @@ describe('makeFiles content parameters', () => {
   })
 })
 
+/** The last line of the router of `POST /items/{id}`, the operation given, with `Named` declared. */
+const itemLine = (post: Operation) =>
+  makeFiles(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Items', version: '1' },
+      paths: { '/items/{id}': { post } },
+      components: {
+        schemas: {
+          Named: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+        },
+      },
+    },
+    config({}),
+  )
+    .find((file) => file.path.endsWith('routes/items.ts'))
+    ?.code.split('\n')
+    .at(-1)
+
+describe('makeFiles merged input', () => {
+  const id = { name: 'id', in: 'path', required: true, schema: { type: 'string' } } as const
+  const responses = { '204': { description: 'none' } }
+  const STUB = ".mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})"
+  /** `POST /items/{id}` with a required JSON body of the schema given. */
+  const post = (schema: Schema, parameters: Operation['parameters'] = [id]): Operation => ({
+    parameters,
+    requestBody: { required: true, content: { 'application/json': { schema } } },
+    responses,
+  })
+
+  it.each(['toString', 'valueOf'])(
+    'keeps a required body field named %s, which Object.prototype has, beside a parameter',
+    (key) => {
+      expect(
+        itemLine(
+          post({ type: 'object', required: [key], properties: { [key]: { type: 'string' } } }),
+        ),
+      ).toBe(
+        `postItemsId:t.procedure.input(z.object({id:z.string(),${key}:z.preprocess((val)=>typeof val==='function'?undefined:val,z.string())}))${STUB}`,
+      )
+    },
+  )
+
+  it('fails on a body field named constructor beside a parameter, as it does without one', () => {
+    expect(() =>
+      itemLine(post({ type: 'object', properties: { constructor: { type: 'string' } as const } })),
+    ).toThrow(
+      'POST /items/{id}: the property "constructor" cannot be sent. superjson, the transformer of the generated appRouter and client, refuses the keys "__proto__", "constructor" and "prototype": rename the property.',
+    )
+  })
+
+  it.each<[string, Schema]>([
+    [
+      'inline',
+      {
+        type: 'object',
+        properties: { note: { type: 'string' } },
+        allOf: [{ $ref: '#/components/schemas/Named' }],
+      },
+    ],
+    ['in a component it refers to', { $ref: '#/components/schemas/Note' }],
+  ])('keeps the allOf of an object body flattened next to a parameter, %s', (_, schema) => {
+    const files = makeFiles(
+      {
+        openapi: '3.1.0',
+        info: { title: 'Items', version: '1' },
+        paths: { '/items/{id}': { post: post(schema) } },
+        components: {
+          schemas: {
+            Named: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+            Note: {
+              type: 'object',
+              description: 'A note, and what Named requires',
+              properties: { note: { type: 'string' } },
+              allOf: [{ $ref: '#/components/schemas/Named' }],
+            },
+          },
+        },
+      },
+      config({}),
+    )
+    expect(
+      files
+        .find((file) => file.path.endsWith('routes/items.ts'))
+        ?.code.split('\n')
+        .at(-1),
+    ).toBe(
+      `postItemsId:t.procedure.input(z.intersection(z.looseObject({id:z.string(),note:z.string().exactOptional()}),NamedSchema))${STUB}`,
+    )
+  })
+
+  it.each<[string, Schema, string]>([
+    [
+      'a minProperties, which would count the parameters',
+      { type: 'object', properties: { note: { type: 'string' } }, minProperties: 1 },
+      'body:z.looseObject({note:z.string().exactOptional()}).refine((val)=>globalThis.Object.keys(val).length>=1)',
+    ],
+    [
+      'a nullable type, as null could hold no parameter',
+      { type: ['object', 'null'], properties: { note: { type: 'string' } } },
+      'body:z.object({note:z.string().exactOptional()}).nullable()',
+    ],
+    [
+      'a subschema that closes the object, which would refuse the parameters',
+      {
+        type: 'object',
+        properties: { note: { type: 'string' } },
+        allOf: [
+          { type: 'object', properties: { name: { type: 'string' } }, additionalProperties: false },
+        ],
+      },
+      'body:z.intersection(z.looseObject({note:z.string().exactOptional()}),z.strictObject({name:z.string().exactOptional()}))',
+    ],
+    [
+      'a subschema that names a parameter',
+      { type: 'object', properties: { note: { type: 'string' } }, allOf: [{ required: ['id'] }] },
+      'body:z.intersection(z.looseObject({note:z.string().exactOptional()}),z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["id"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success))',
+    ],
+    [
+      'a discriminator that reads a parameter, as its members are held to it',
+      {
+        type: 'object',
+        properties: { note: { type: 'string' } },
+        oneOf: [{ $ref: '#/components/schemas/Named' }],
+        discriminator: { propertyName: 'id' },
+      },
+      'body:z.intersection(z.looseObject({note:z.string().exactOptional()}),z.xor([z.intersection(NamedSchema,z.object({id:z.literal("Named")}))]))',
+    ],
+    ['no object', { type: 'array', items: { type: 'integer' } }, 'body:z.array(z.int())'],
+  ])('puts a body under body beside a parameter when it has %s', (_, schema, body) => {
+    expect(itemLine(post(schema))).toBe(
+      `postItemsId:t.procedure.input(z.object({id:z.string(),${body}}))${STUB}`,
+    )
+  })
+
+  it.each(['path', 'query'] as const)(
+    'fails on a %s parameter named body beside a body under body',
+    (location) => {
+      expect(
+        failure({
+          openapi: '3.1.0',
+          info: { title: 'Imports', version: '1' },
+          paths: {
+            [location === 'path' ? '/imports/{body}' : '/imports']: {
+              post: post({ type: 'array', items: { type: 'integer' } }, [
+                { name: 'body', in: location, required: true, schema: { type: 'string' } },
+              ]),
+            },
+          },
+        }),
+      ).toBe(
+        `POST ${location === 'path' ? '/imports/{body}' : '/imports'}: the parameter "body" and the request body would both be the key "body" of the input, where a body that is not flattened next to the parameters goes. Rename the parameter in the document.`,
+      )
+    },
+  )
+
+  const pathId = {
+    in: 'path',
+    name: 'id',
+    required: true,
+    schema: { type: 'string', pattern: '^P-' },
+  } as const
+  const queryId = {
+    in: 'query',
+    name: 'id',
+    required: true,
+    schema: { type: 'integer', minimum: 1 },
+  } as const
+
+  it.each<[string, OpenAPI['paths']]>([
+    ['the path one first', { '/pets/{id}': { get: { parameters: [pathId, queryId], responses } } }],
+    [
+      'the query one first',
+      { '/pets/{id}': { get: { parameters: [queryId, pathId], responses } } },
+    ],
+    [
+      'the path one on the path item',
+      { '/pets/{id}': { parameters: [pathId], get: { parameters: [queryId], responses } } },
+    ],
+    [
+      'both under components.parameters',
+      {
+        '/pets/{id}': {
+          get: {
+            parameters: [
+              { $ref: '#/components/parameters/PathId' },
+              { $ref: '#/components/parameters/QueryId' },
+            ],
+            responses,
+          },
+        },
+      },
+    ],
+  ])('fails on a path and a query parameter of one name, %s', (_, paths) => {
+    expect(
+      failure({
+        openapi: '3.1.0',
+        info: { title: 'Pets', version: '1' },
+        paths,
+        components: { parameters: { PathId: pathId, QueryId: queryId } },
+      }),
+    ).toBe(
+      'GET /pets/{id}: the path parameter and the query parameter "id" would both be the key "id" of the input, which holds every parameter under its name. Rename one of them in the document.',
+    )
+  })
+
+  it('lets an operation parameter override the one of its path item with its location and name', () => {
+    const files = makeFiles(
+      {
+        openapi: '3.1.0',
+        info: { title: 'Pets', version: '1' },
+        paths: {
+          '/pets/{id}': {
+            parameters: [pathId, { in: 'query', name: 'page', schema: { type: 'string' } }],
+            get: {
+              parameters: [
+                { in: 'path', name: 'id', required: true, schema: { type: 'integer' } },
+                { in: 'query', name: 'page', schema: { type: 'integer' } },
+              ],
+              responses,
+            },
+          },
+        },
+      },
+      config({}),
+    )
+    expect(
+      files
+        .find((file) => file.path.endsWith('routes/pets.ts'))
+        ?.code.split('\n')
+        .at(-1),
+    ).toBe(
+      "getPetsId:t.procedure.input(z.object({id:z.int(),page:z.int().exactOptional()})).query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})",
+    )
+  })
+})
+
 describe('makeFiles code extensions', () => {
   it('writes no code extension of the document into a validator', () => {
     const files = makeFiles(
@@ -1835,6 +2072,27 @@ export const postsRouter = t.router({
   /** PUT /posts/{postId}/tags */
   putPostsPostIdTags: t.procedure
     .input(z.object({ postId: z.int(), body: z.array(z.string()) }))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  /** POST /posts/{postId}/labels */
+  postPostsPostIdLabels: t.procedure
+    .input(
+      z.intersection(
+        z.looseObject({
+          postId: z.int().min(1),
+          toString: z.preprocess(
+            (val) => (typeof val === 'function' ? undefined : val),
+            z.string(),
+          ),
+          valueOf: z.preprocess(
+            (val) => (typeof val === 'function' ? undefined : val),
+            z.string().nullable(),
+          ),
+        }),
+        z.object({ name: z.string().min(1) }),
+      ),
+    )
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),

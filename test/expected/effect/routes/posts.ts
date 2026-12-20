@@ -21,6 +21,24 @@ export const postsRouter = t.router({
       author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
       views: 5,
     })),
+  /** POST /posts/{postId}/labels */
+  postPostsPostIdLabels: t.procedure
+    .input(
+      Schema.toStandardSchemaV1(
+        Schema.StructWithRest(
+          Schema.Struct({
+            ...Schema.Struct({
+              postId: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
+              toString: Schema.String,
+              valueOf: Schema.NullOr(Schema.String),
+            }).fields,
+            ...Schema.Struct({ name: Schema.String.check(Schema.isMinCodePoints(1)) }).fields,
+          }),
+          [Schema.Record(Schema.String, Schema.Unknown)],
+        ),
+      ),
+    )
+    .mutation(({ input }) => input),
   /** GET /posts */
   getPosts: t.procedure
     .input(
