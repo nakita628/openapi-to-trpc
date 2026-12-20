@@ -47,6 +47,26 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** GET /posts/search */
+  getPostsSearch: t.procedure
+    .input(
+      Schema.toStandardSchemaV1(
+        Schema.Struct({
+          filter: Schema.Struct({ q: Schema.String.check(Schema.isMinCodePoints(1)) }),
+          limit: Schema.optionalKey(
+            Schema.Number.check(
+              Schema.isInt(),
+              Schema.isGreaterThanOrEqualTo(1),
+              Schema.isLessThanOrEqualTo(100),
+            ),
+          ),
+        }),
+      ),
+    )
+    .output(Schema.toStandardSchemaV1(Schema.Array(PostSchema)))
+    .query(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
   /** PUT /posts/{postId} */
   putPostsPostId: t.procedure
     .input(
