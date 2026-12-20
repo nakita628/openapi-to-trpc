@@ -1034,6 +1034,51 @@ export const appRouter = t.router({ Users: UsersRouter, users: usersRouter })
 `)
   })
 
+  it('reserves a component file before its first entry and keeps the implemented router', async () => {
+    spec(['/examples'])
+    const value = {
+      components: { examples: { output: path.join(routes(), 'examples.ts'), split: false } },
+    }
+    await generate(value)
+    expect(list()).toStrictEqual(['examples-2.ts', 'index.ts'])
+    implement('examples-2.ts')
+    const router = read('examples-2.ts')
+    const index = read('index.ts')
+    fs.appendFileSync(
+      path.join(dir, 'events.yaml'),
+      'components:\n  examples:\n    Demo: { value: hello }\n',
+    )
+    await generate(value)
+    expect(list()).toStrictEqual(['examples-2.ts', 'examples.ts', 'index.ts'])
+    expect(read('examples-2.ts')).toBe(router)
+    expect(read('index.ts')).toBe(index)
+  })
+
+  it.each([
+    ['before', ''],
+    ['after', 'components:\n  examples:\n    Demo: { value: hello }\n'],
+  ])(
+    'refuses a component destination that holds a router %s the first entry is added',
+    async (_, components) => {
+      spec(['/examples'])
+      await generate()
+      implement('examples.ts')
+      const before = list().map((file) => [file, read(file)])
+      fs.appendFileSync(path.join(dir, 'events.yaml'), components)
+      const output = path.join(routes(), 'examples.ts')
+      const error = await runError({
+        input: path.join(dir, 'events.yaml'),
+        output: routes(),
+        components: { examples: { output, split: false } },
+      })
+      expect(error._tag).toBe('GenerateError')
+      expect(error.message).toBe(
+        `${output} declares examplesRouter: move the router or choose another component output before generating`,
+      )
+      expect(list().map((file) => [file, read(file)])).toStrictEqual(before)
+    },
+  )
+
   it('gives no router the name of a file the generator rewrites', async () => {
     fs.writeFileSync(
       path.join(dir, 'events.yaml'),

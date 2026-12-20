@@ -20,6 +20,7 @@ import {
   makeRouterTypes,
 } from '../generator/router.js'
 import type { Procedure } from '../generator/router.js'
+import { declaredNames } from '../merge/index.js'
 import { matchRouterFiles } from './match.js'
 
 export type GeneratedFile = {
@@ -99,26 +100,24 @@ export function makeFiles(
   const appRouter = { name: 'output', output: path.join(routesDir, 'index.ts'), package: undefined }
   // The router types module and the client module, when the config asks for them: none or one.
   const typeFiles = config.type === undefined ? [] : [path.resolve(config.type.output)]
-  const clients = config.client === undefined ? [] : [config.client]
   const extras = [
     ...typeFiles.map((file) => ({
       path: file,
       code: makeRouterTypes(importOf('type', file, appRouter, true)),
     })),
-    ...clients.map((client) => {
+    ...(config.client === undefined ? [] : [config.client]).map((client) => {
       const file = path.resolve(client.output)
       const router = client.import ?? importOf('client', file, appRouter, true)
       return { path: file, code: makeClient(router, client.baseUrl, client.credentials) }
     }),
   ]
-  // What the generator rewrites wholesale is no router file: the names, without `.ts`, of the
-  // files it writes into the router directory.
-  const reserved = new Set(
-    [appRouter.output, ...[...componentFiles, ...extras].map((file) => file.path)]
-      .filter((file) => path.dirname(file) === routesDir)
-      .map((file) => path.basename(file, '.ts')),
-  )
   const procedures = makeProcedures(openapi, context)
+  const { reserved, componentOutputs } = reservedFiles(routesDir, {
+    targets,
+    componentFiles,
+    others: [appRouter.output, ...extras.map((file) => file.path)],
+  })
+  assertNoRouterAtComponentOutput(routesDir, componentOutputs, existing, procedures.keys())
   const routers = assignRouterFiles(procedures, config.fileNameCase, existing, reserved)
   return [
     ...componentFiles,
@@ -126,6 +125,50 @@ export function makeFiles(
     { path: appRouter.output, code: makeAppRouter(routers) },
     ...extras,
   ]
+}
+
+/** Component paths in the router directory and all reserved names without their .ts extension. */
+function reservedFiles(
+  routesDir: string,
+  files: {
+    readonly targets: readonly Target[]
+    readonly componentFiles: readonly GeneratedFile[]
+    readonly others: readonly string[]
+  },
+) {
+  // A single-file target owns its name even before its first component is added.
+  const componentOutputs = [
+    ...files.targets.filter((target) => !target.split).map((target) => target.output),
+    ...files.componentFiles.map((file) => file.path),
+  ].filter((file) => path.dirname(file) === routesDir)
+  const reserved = new Set(
+    [...componentOutputs, ...files.others.filter((file) => path.dirname(file) === routesDir)].map(
+      (file) => path.basename(file, '.ts'),
+    ),
+  )
+  return { reserved, componentOutputs }
+}
+
+function assertNoRouterAtComponentOutput(
+  routesDir: string,
+  outputs: readonly string[],
+  existing: ReadonlyMap<string, string>,
+  routers: Iterable<string>,
+) {
+  // Earlier versions could place a live router at a component destination. Refuse the
+  // whole plan before matching excludes that file and leaves its resolver behind.
+  const componentsHere = new Set(outputs.map((file) => path.basename(file).toLowerCase()))
+  const names = new Set(Array.from(routers, (router) => `${router}Router`))
+  for (const [file, code] of existing) {
+    if (componentsHere.has(file.toLowerCase())) {
+      const router = declaredNames(code).find((name) => names.has(name))
+      if (router !== undefined) {
+        throw new Error(
+          `${path.join(routesDir, file)} declares ${router}: move the router or choose another component output before generating`,
+        )
+      }
+    }
+  }
 }
 
 /**
