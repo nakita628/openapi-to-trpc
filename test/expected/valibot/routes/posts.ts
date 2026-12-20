@@ -15,6 +15,27 @@ export const postsRouter = t.router({
       author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
       views: 5,
     })),
+  /** POST /posts/{postId}/labels */
+  postPostsPostIdLabels: t.procedure
+    .input(
+      v.intersect([
+        v.looseObject({
+          postId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+          toString: v.pipe(
+            v.unknown(),
+            v.transform((input) => (typeof input === 'function' ? undefined : input)),
+            v.string(),
+          ),
+          valueOf: v.pipe(
+            v.unknown(),
+            v.transform((input) => (typeof input === 'function' ? undefined : input)),
+            v.nullable(v.string()),
+          ),
+        }),
+        v.object({ name: v.pipe(v.string(), v.minCodePoints(1)) }),
+      ]),
+    )
+    .mutation(({ input }) => input),
   /** GET /posts */
   getPosts: t.procedure
     .input(

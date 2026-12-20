@@ -18,6 +18,8 @@ openssf
 pipefail
 rhysd
 sapegin
+subschema
+subschemas
 superjson
 takibi
 textlint

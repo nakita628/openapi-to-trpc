@@ -15,6 +15,25 @@ export const postsRouter = t.router({
       author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
       views: 5,
     })),
+  /** POST /posts/{postId}/labels */
+  postPostsPostIdLabels: t.procedure
+    .input(
+      z.intersection(
+        z.looseObject({
+          postId: z.int().min(1),
+          toString: z.preprocess(
+            (val) => (typeof val === 'function' ? undefined : val),
+            z.string(),
+          ),
+          valueOf: z.preprocess(
+            (val) => (typeof val === 'function' ? undefined : val),
+            z.string().nullable(),
+          ),
+        }),
+        z.object({ name: z.string().min(1) }),
+      ),
+    )
+    .mutation(({ input }) => input),
   /** GET /posts */
   getPosts: t.procedure
     .input(z.object({ limit: z.int().min(1).max(100).exactOptional() }))

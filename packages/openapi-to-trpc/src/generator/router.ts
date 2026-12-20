@@ -306,28 +306,221 @@ function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBod
 }
 
 /**
- * The parameters and the body as one object. An object body is flattened next to the
- * parameters, where a parameter wins a clashing key; any other body is the `body` key.
+ * What a schema says that no validator checks: the annotations of JSON Schema and OpenAPI. A
+ * flattened input leaves them out, as it does the specification extensions (`x-...`).
  */
-function mergeBody(
+const ANNOTATIONS: ReadonlySet<string> = new Set([
+  '$comment',
+  'default',
+  'deprecated',
+  'description',
+  'example',
+  'examples',
+  'externalDocs',
+  'readOnly',
+  'title',
+  'writeOnly',
+  'xml',
+])
+
+/**
+ * The keywords of an object body a flattened input keeps. Each says what the object takes of the
+ * properties it declares (`required`, `additionalProperties`, `unevaluatedProperties`), or
+ * composes it with subschemas (`allOf`, `anyOf`, `oneOf`, and the `discriminator` of one) that
+ * are held to read none of the parameters, so the parameters added beside the properties change
+ * nothing the body accepts.
+ */
+const FLATTENED_KEYWORDS: ReadonlySet<string> = new Set([
+  'type',
+  'properties',
+  'required',
+  'additionalProperties',
+  'unevaluatedProperties',
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'discriminator',
+])
+
+/**
+ * The keywords a subschema of a flattened body may have. None of them says anything of a key it
+ * does not name, as `additionalProperties`, `minProperties` or `not` would of the parameters.
+ */
+const SUBSCHEMA_KEYWORDS: ReadonlySet<string> = new Set([
+  '$ref',
+  'type',
+  'properties',
+  'required',
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'discriminator',
+])
+
+/** Whether a keyword of a schema is one no validator checks: an annotation, or an extension. */
+function isAnnotation(keyword: string): boolean {
+  return ANNOTATIONS.has(keyword) || keyword.startsWith('x-')
+}
+
+/**
+ * The schema `schema` stands for: itself, or the component of `components.schemas` its `$ref`
+ * names, followed through further references. `undefined` for a reference to anything else, one
+ * that leads back to itself, or one beside which the schema says more than annotations.
+ */
+function dereference(
   openapi: OpenAPI,
-  properties: { readonly [name: string]: Schema },
-  required: readonly string[],
-  body: Schema,
-): Schema {
-  const target =
-    typeof body.$ref === 'string' ? openapi.components?.schemas?.[schemaRefToName(body.$ref)] : body
-  if (target?.properties === undefined) {
-    return { type: 'object', properties: { ...properties, body }, required: [...required, 'body'] }
+  schema: Schema,
+  seen: readonly string[] = [],
+): Schema | undefined {
+  const { $ref: ref, ...own } = schema
+  if (typeof ref !== 'string') return schema
+  const target = ref.startsWith('#/components/schemas/')
+    ? openapi.components?.schemas?.[schemaRefToName(ref)]
+    : undefined
+  if (seen.includes(ref) || !isRecord(target) || !Object.keys(own).every(isAnnotation)) {
+    return undefined
   }
-  const isFree = (key: string) => !(key in properties)
+  return dereference(openapi, target, [...seen, ref])
+}
+
+/** Whether every subschema of a composition keyword (`allOf`, `anyOf`, `oneOf`) reads none of `names`. */
+function areParameterBlind(
+  openapi: OpenAPI,
+  members: unknown,
+  names: readonly string[],
+  seen: readonly string[],
+): boolean {
+  return (
+    members === undefined ||
+    (Array.isArray(members) &&
+      members.every((member) => isParameterBlind(openapi, member, names, seen)))
+  )
+}
+
+/**
+ * The keys a schema names: those of its `properties` and its `required`, and the property its
+ * `discriminator` reads, which the members it chooses between are held to whether they name it or
+ * not.
+ */
+function namedKeys(schema: { readonly [keyword: string]: unknown }): readonly unknown[] {
+  const { properties, required, discriminator } = schema
+  return [
+    ...(isRecord(properties) ? Object.keys(properties) : []),
+    ...(Array.isArray(required) ? required.filter((key: unknown) => typeof key === 'string') : []),
+    ...(isRecord(discriminator) ? [discriminator.propertyName] : []),
+  ]
+}
+
+/**
+ * Whether a subschema of a flattened body reads none of the parameters `names`: it names none of
+ * them (`namedKeys`), and has no keyword that says something of a key it does not name, through
+ * its own subschemas and the components it refers to.
+ */
+function isParameterBlind(
+  openapi: OpenAPI,
+  schema: unknown,
+  names: readonly string[],
+  seen: readonly string[],
+): boolean {
+  if (!isRecord(schema)) return false
+  const keywords = Object.keys(schema)
+  if (!keywords.every((keyword) => SUBSCHEMA_KEYWORDS.has(keyword) || isAnnotation(keyword))) {
+    return false
+  }
+  const { $ref: ref, allOf, anyOf, oneOf } = schema
+  if (typeof ref === 'string') {
+    const target = ref.startsWith('#/components/schemas/')
+      ? openapi.components?.schemas?.[schemaRefToName(ref)]
+      : undefined
+    if (seen.includes(ref) || !isParameterBlind(openapi, target, names, [...seen, ref])) {
+      return false
+    }
+  }
+  const named = namedKeys(schema)
+  return (
+    names.every((name) => !named.includes(name)) &&
+    [allOf, anyOf, oneOf].every((members) => areParameterBlind(openapi, members, names, seen))
+  )
+}
+
+/** The path and query parameters of an operation as one object, before its body is merged in. */
+type ParameterObject = {
+  readonly properties: { readonly [name: string]: Schema }
+  readonly required: readonly string[]
+}
+
+/**
+ * Whether an object body can be flattened next to the parameters `names` without changing what
+ * it accepts: it is no other type than an object (a nullable body cannot hold the parameters),
+ * each keyword a validator checks is one `FLATTENED_KEYWORDS` keeps, its discriminator reads no
+ * parameter, and each subschema it is composed with reads none of them.
+ */
+function canFlatten(openapi: OpenAPI, target: Schema, names: readonly string[]): boolean {
+  const { type, allOf, anyOf, oneOf, discriminator } = target
+  return (
+    (type === undefined || type === 'object') &&
+    !names.some((name) => name === discriminator?.propertyName) &&
+    Object.keys(target).every(
+      (keyword) => FLATTENED_KEYWORDS.has(keyword) || isAnnotation(keyword),
+    ) &&
+    [allOf, anyOf, oneOf].every((members) => areParameterBlind(openapi, members, names, []))
+  )
+}
+
+/**
+ * The parameters and an object body flattened into one object: the parameters, then the
+ * properties of the body, where a parameter wins a clashing key, with every other keyword of the
+ * body a validator checks kept as it is. `undefined` for a body that is no object with properties,
+ * or that says something of the object the parameters beside its properties would change
+ * (`canFlatten`).
+ */
+function flattenBody(openapi: OpenAPI, params: ParameterObject, body: Schema): Schema | undefined {
+  const target = dereference(openapi, body)
+  const names = [...Object.keys(params.properties), ...params.required]
+  if (target === undefined || !isRecord(target.properties) || !canFlatten(openapi, target, names)) {
+    return undefined
+  }
+  const isFree = (key: string) => !Object.hasOwn(params.properties, key)
+  // What else the body says that a validator checks, as it says it: the annotations are left out.
+  const kept = Object.fromEntries(
+    Object.entries(target).filter(
+      ([keyword]) =>
+        !isAnnotation(keyword) && !['type', 'properties', 'required'].includes(keyword),
+    ),
+  )
   return {
     type: 'object',
     properties: {
-      ...properties,
+      ...params.properties,
       ...Object.fromEntries(Object.entries(target.properties).filter(([key]) => isFree(key))),
     },
-    required: [...required, ...(target.required ?? []).filter(isFree)],
+    required: [...params.required, ...(target.required ?? []).filter(isFree)],
+    ...kept,
+  }
+}
+
+/**
+ * The parameters and the body as one object. An object body is flattened next to the parameters
+ * when that changes nothing it accepts (`flattenBody`); any other body is the `body` key, which a
+ * parameter then may not be: one of the two values would be lost.
+ */
+function mergeBody(
+  openapi: OpenAPI,
+  operation: string,
+  params: ParameterObject,
+  body: Schema,
+): Schema {
+  const flattened = flattenBody(openapi, params, body)
+  if (flattened !== undefined) return flattened
+  if (Object.hasOwn(params.properties, 'body') || params.required.includes('body')) {
+    throw new Error(
+      `${operation}: the parameter "body" and the request body would both be the key "body" of the input, where a body that is not flattened next to the parameters goes. Rename the parameter in the document.`,
+    )
+  }
+  return {
+    type: 'object',
+    properties: { ...params.properties, body },
+    required: [...params.required, 'body'],
   }
 }
 
@@ -361,6 +554,14 @@ function makeInput(
     schema: parameterSchema(operation, param),
     required: param.in === 'path' || param.required === true,
   }))
+  // The input holds each parameter under its name, so a path and a query parameter of one name
+  // would be one key, and one of the two values would be lost.
+  const clash = params.find((param) => params.find((other) => other.name === param.name) !== param)
+  if (clash !== undefined) {
+    throw new Error(
+      `${operation}: the path parameter and the query parameter ${JSON.stringify(clash.name)} would both be the key ${JSON.stringify(clash.name)} of the input, which holds every parameter under its name. Rename one of them in the document.`,
+    )
+  }
   const properties = Object.fromEntries(
     params.flatMap((p) => (p.schema === undefined ? [] : [[p.name, p.schema]])),
   )
@@ -368,7 +569,7 @@ function makeInput(
   const body = requestBody === undefined ? undefined : bodySchema(openapi, operation, requestBody)
   if (Object.keys(properties).length === 0) return body
   if (body === undefined) return { type: 'object', properties, required }
-  return mergeBody(openapi, properties, required, body)
+  return mergeBody(openapi, operation, { properties, required }, body)
 }
 
 /**

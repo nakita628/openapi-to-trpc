@@ -15,6 +15,39 @@ export const postsRouter = t.router({
       author: { id: '00000000-0000-4000-8000-000000000000', name: 'n' },
       views: 5,
     })),
+  /** POST /posts/{postId}/labels */
+  postPostsPostIdLabels: t.procedure
+    .input(
+      type(
+        type({
+          postId: 'number.integer >= 1',
+          toString: 'string',
+          valueOf: 'string | null',
+        }).narrow(
+          (data) =>
+            globalThis.Object.hasOwn(data, 'toString') && globalThis.Object.hasOwn(data, 'valueOf'),
+        ),
+      ).and(
+        type({
+          name: type('string').narrow(
+            (data, ctx) =>
+              globalThis.Array.from(data).length >= 1 ||
+              ctx.reject({
+                code: 'minLength',
+                rule: 1,
+                actual: globalThis.String(globalThis.Array.from(data).length),
+              }),
+          ),
+        }).and(
+          type('object').narrow(
+            (data, ctx) =>
+              (!globalThis.Array.isArray(data) && typeof data !== 'function') ||
+              ctx.mustBe('an object'),
+          ),
+        ),
+      ),
+    )
+    .mutation(({ input }) => input),
   /** GET /posts */
   getPosts: t.procedure
     .input(

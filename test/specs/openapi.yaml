@@ -115,6 +115,45 @@ paths:
       responses:
         '204':
           description: No Content
+  /posts/{postId}/labels:
+    post:
+      summary: Label a post
+      parameters:
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              # Flattened next to postId: the field its allOf requires stays required, and the
+              # keys named like members of Object.prototype stay keys.
+              type: object
+              required:
+                - toString
+                - valueOf
+              properties:
+                toString:
+                  type: string
+                valueOf:
+                  type:
+                    - string
+                    - 'null'
+              allOf:
+                - type: object
+                  required:
+                    - name
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+      responses:
+        '204':
+          description: No Content
   /user-profiles/{userId}:
     get:
       summary: Get a user profile
