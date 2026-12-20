@@ -69,14 +69,20 @@ const MAKERS: {
   mediaTypes: makeMediaTypesDeclarations,
 }
 
-/** Adapter, schema declarations and the identifiers other modules import from them. */
+/**
+ * Adapter, schema declarations and the identifiers other modules import from them.
+ *
+ * The adapter leaves schema-truth's code extensions (`x-codec`, `x-refine`, …) out, which
+ * oas-truth reads unless told not to: their text would become code the generated routers run,
+ * and the document can be one read from a URL.
+ */
 export function makeContext(
   library: Library,
   readonly: boolean,
   schemas: Components['schemas'],
   exportTypes: boolean,
 ): Context {
-  const adapter = makeAdapter(library)
+  const adapter = makeAdapter(library, { unsafeCodeExtensions: false })
   const declarations = makeSchemaDeclarations(schemas ?? {}, adapter, { exportTypes })
   return {
     adapter,

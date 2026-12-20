@@ -6,6 +6,9 @@ importers:
   .:
     configDependencies: {}
     packageManagerDependencies:
+      '@pnpm/exe':
+        specifier: 12.29.0
+        version: 12.29.0
       pnpm:
         specifier: 12.29.0
         version: 12.29.0
@@ -100,6 +103,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@pnpm/exe@12.29.0':
+    resolution: {integrity: sha512-/kmNye5Os0hsLVyDzP2+/BPPylLPPp7hJVyjrpBpatU9wqFqUiQbNNHBUL6oB12RLxzYEekRZqPSfNbPtItC0A==}
+    engines: {node: '>=18'}
+    hasBin: true
+
   pnpm@12.29.0:
     resolution: {integrity: sha512-3q6a4pKKUXx0tiL0aCmoYSZcAk2KJvCQDVUaiU8CaVG4w6i/oJzM2hUtNUra4p/eozZn9nrWsZwHlFClI5oocQ==}
     engines: {node: '>=18'}
@@ -154,6 +162,25 @@ snapshots:
 
   '@pnpm/exe.win32-x64@12.29.0':
     optional: true
+
+  '@pnpm/exe@12.29.0':
+    optionalDependencies:
+      '@pnpm/exe.android-arm64': 12.29.0
+      '@pnpm/exe.android-x64': 12.29.0
+      '@pnpm/exe.darwin-arm64': 12.29.0
+      '@pnpm/exe.darwin-x64': 12.29.0
+      '@pnpm/exe.freebsd-x64': 12.29.0
+      '@pnpm/exe.linux-arm64': 12.29.0
+      '@pnpm/exe.linux-arm64-musl': 12.29.0
+      '@pnpm/exe.linux-loong64': 12.29.0
+      '@pnpm/exe.linux-ppc64': 12.29.0
+      '@pnpm/exe.linux-riscv64': 12.29.0
+      '@pnpm/exe.linux-s390x': 12.29.0
+      '@pnpm/exe.linux-x64': 12.29.0
+      '@pnpm/exe.linux-x64-musl': 12.29.0
+      '@pnpm/exe.netbsd-x64': 12.29.0
+      '@pnpm/exe.win32-arm64': 12.29.0
+      '@pnpm/exe.win32-x64': 12.29.0
 
   pnpm@12.29.0:
     optionalDependencies:
@@ -253,8 +280,8 @@ importers:
         specifier: ^4.2.1
         version: 4.2.1
       oas-truth:
-        specifier: ^0.18.0
-        version: 0.18.0(@apidevtools/swagger-parser@13.1.0(openapi-types@13.0.1))(@types/json-schema@7.0.15)(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/openapi3@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))))(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
+        specifier: ^0.23.2
+        version: 0.23.2(@apidevtools/swagger-parser@13.1.0(openapi-types@13.0.1))(@types/json-schema@7.0.15)(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/openapi3@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))))(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
       oxc-parser:
         specifier: ^0.162.0
         version: 0.162.0
@@ -3113,8 +3140,8 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
-  oas-truth@0.18.0:
-    resolution: {integrity: sha512-de+6Xo9rruOs6jtRTzQOcpJmK2p1ehIF9fa98jeFQPOaCGrZMxVaAr8iQc6MqbR0/jinlxKz3DYz1MD4UHtAsw==}
+  oas-truth@0.23.2:
+    resolution: {integrity: sha512-/Q/YhQjhzhPNbfrsZSTi3qC5gSDrE0vdRxBa9x8D7LWgPZzfiLFpDrDQaDyCSV1vkiXRlA63w/vp7E3QtZNKZw==}
     peerDependencies:
       '@apidevtools/swagger-parser': '>=12.0.0 <14.0.0'
       '@typespec/compiler': '>=1.11.0 <2.0.0'
@@ -3292,8 +3319,8 @@ packages:
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
 
-  schema-truth@0.18.0:
-    resolution: {integrity: sha512-n8hI24oNCu2usboGN/7XpI1x+hMEhm8woFDMbYhQf/8RdQn4bHpI0YdPRbHStW0rCe7L0bBQks9r+a02z8BC5g==}
+  schema-truth@0.19.10:
+    resolution: {integrity: sha512-/e3rcN3RT8wP5pmuGY792SGEkDxEUfibY3laPWDwaeL/Dq82/2CE+h428H4Ba8ylzhCksVf4KAuBopQkkxJnGA==}
     hasBin: true
 
   secretlint@14.1.0:
@@ -6022,12 +6049,12 @@ snapshots:
   napi-windows-process-start-time@0.1.0:
     optional: true
 
-  oas-truth@0.18.0(@apidevtools/swagger-parser@13.1.0(openapi-types@13.0.1))(@types/json-schema@7.0.15)(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/openapi3@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))))(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1)):
+  oas-truth@0.23.2(@apidevtools/swagger-parser@13.1.0(openapi-types@13.0.1))(@types/json-schema@7.0.15)(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/openapi3@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))))(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1)):
     dependencies:
       '@apidevtools/swagger-parser': 13.1.0(openapi-types@13.0.1)
       '@typespec/compiler': 1.19.0(@types/node@26.6.12)
       '@typespec/openapi3': 1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12)))(@typespec/openapi@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))(@typespec/http@1.19.0(@typespec/compiler@1.19.0(@types/node@26.6.12))))
-      schema-truth: 0.18.0(@types/json-schema@7.0.15)(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
+      schema-truth: 0.19.10(@types/json-schema@7.0.15)(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@astrojs/compiler-rs'
       - '@types/json-schema'
@@ -6308,7 +6335,7 @@ snapshots:
     dependencies:
       queue-microtask: 1.2.3
 
-  schema-truth@0.18.0(@types/json-schema@7.0.15)(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1)):
+  schema-truth@0.19.10(@types/json-schema@7.0.15)(redis@6.4.0(@opentelemetry/api@1.9.1))(vite-plus@1.10.0(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1)):
     dependencies:
       '@apidevtools/json-schema-ref-parser': 16.1.4(@types/json-schema@7.0.15)
       '@effect/platform-node': 4.1.7(effect@4.1.7)(redis@6.4.0(@opentelemetry/api@1.9.1))
