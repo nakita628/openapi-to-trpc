@@ -232,16 +232,16 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/node':
-        specifier: ^26.6.12
+        specifier: 26.6.12
         version: 26.6.12
       openapi-to-trpc:
         specifier: workspace:*
         version: link:../../packages/openapi-to-trpc
       tsx:
-        specifier: ^4.23.15
+        specifier: 4.23.16
         version: 4.23.16
       typescript:
-        specifier: ^7.0.2
+        specifier: 7.1.2
         version: 7.1.2
 
   packages/openapi-to-trpc:
@@ -263,10 +263,10 @@ importers:
         version: 0.82.0(vite-plus@1.11.1(@opentelemetry/api@1.9.1)(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(typescript@7.1.2)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)(yaml@2.9.1))
     devDependencies:
       '@types/node':
-        specifier: ^26.6.12
+        specifier: 26.6.12
         version: 26.6.12
       typescript:
-        specifier: ^7.0.2
+        specifier: 7.1.2
         version: 7.1.2
 
   test:
