@@ -77,4 +77,10 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts/{postId}/notes */
+  postPostsPostIdNotes: t.procedure
+    .input(z.object({ postId: z.int(), body: z.array(z.string().min(1)).exactOptional() }))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
 })

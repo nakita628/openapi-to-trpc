@@ -76,6 +76,23 @@ describe('generated routers', () => {
   )
 
   it.each(['zod', 'valibot', 'arktype', 'effect'])(
+    'leave out an optional body under body and check it when given with %s',
+    async (schema) => {
+      const { appRouter } = await import(`./__generated__/${schema}/routes/index.ts`)
+      const caller = appRouter.createCaller({})
+      await expect(caller.posts.postPostsPostIdNotes({ postId: 1 })).rejects.toMatchObject({
+        code: 'NOT_IMPLEMENTED',
+      })
+      await expect(
+        caller.posts.postPostsPostIdNotes({ postId: 1, body: ['a'] }),
+      ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' })
+      await expect(
+        caller.posts.postPostsPostIdNotes({ postId: 1, body: [''] }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    },
+  )
+
+  it.each(['zod', 'valibot', 'arktype', 'effect'])(
     'load recursive schemas with %s',
     async (schema) => {
       const { appRouter } = await import(`./__generated__/recursive/${schema}/routes/index.ts`)

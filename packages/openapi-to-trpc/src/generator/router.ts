@@ -292,8 +292,10 @@ function resolveParameters(
 }
 
 /**
- * The schema of the JSON request body of an operation, its `$ref` followed to the Request Body
- * Object it names. A reference that cannot be followed fails generation, as for a parameter.
+ * The schema of the JSON request body of an operation and whether the body is required, its
+ * `$ref` followed to the Request Body Object it names. A body is optional unless that object says
+ * `required: true`, as OpenAPI defaults it. A reference that cannot be followed fails generation,
+ * as for a parameter.
  */
 function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBody | Reference) {
   const body = resolveRequestBody(requestBody, openapi)
@@ -302,7 +304,8 @@ function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBod
       `${operation}: the request body cannot be resolved (${body.error}). A request body is a Request Body Object, or a $ref to one in the same document.`,
     )
   }
-  return jsonSchema(body.value.content)
+  const schema = jsonSchema(body.value.content)
+  return schema === undefined ? undefined : { schema, required: body.value.required === true }
 }
 
 /**
@@ -502,13 +505,14 @@ function flattenBody(openapi: OpenAPI, params: ParameterObject, body: Schema): S
 /**
  * The parameters and the body as one object. An object body is flattened next to the parameters
  * when that changes nothing it accepts (`flattenBody`); any other body is the `body` key, which a
- * parameter then may not be: one of the two values would be lost.
+ * parameter then may not be: one of the two values would be lost. The `body` key is required only
+ * when the request body is.
  */
 function mergeBody(
   openapi: OpenAPI,
   operation: string,
   params: ParameterObject,
-  body: Schema,
+  { schema: body, required }: { readonly schema: Schema; readonly required: boolean },
 ): Schema {
   const flattened = flattenBody(openapi, params, body)
   if (flattened !== undefined) return flattened
@@ -520,7 +524,7 @@ function mergeBody(
   return {
     type: 'object',
     properties: { ...params.properties, body },
-    required: [...params.required, 'body'],
+    required: required ? [...params.required, 'body'] : params.required,
   }
 }
 
@@ -567,7 +571,7 @@ function makeInput(
   )
   const required = params.filter((p) => p.required).map((p) => p.name)
   const body = requestBody === undefined ? undefined : bodySchema(openapi, operation, requestBody)
-  if (Object.keys(properties).length === 0) return body
+  if (Object.keys(properties).length === 0) return body?.schema
   if (body === undefined) return { type: 'object', properties, required }
   return mergeBody(openapi, operation, { properties, required }, body)
 }

@@ -124,4 +124,17 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts/{postId}/notes */
+  postPostsPostIdNotes: t.procedure
+    .input(
+      Schema.toStandardSchemaV1(
+        Schema.Struct({
+          postId: Schema.Number.check(Schema.isInt()),
+          body: Schema.optionalKey(Schema.Array(Schema.String.check(Schema.isMinCodePoints(1)))),
+        }),
+      ),
+    )
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
 })
