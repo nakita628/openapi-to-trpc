@@ -1,4 +1,10 @@
-import type { ImportDeclaration, Node, ObjectExpression, ObjectProperty } from 'oxc-parser'
+import type {
+  Expression,
+  ImportDeclaration,
+  Node,
+  ObjectExpression,
+  ObjectProperty,
+} from 'oxc-parser'
 
 import { HTTP_METHODS } from '../constants/index.js'
 import {
@@ -204,9 +210,30 @@ export function declaredNames(code: string): readonly string[] {
   return variableNames(parseSource(code))
 }
 
-/** The object literal passed to `t.router(...)` by the `name` declaration. */
+/**
+ * The expression a type-only wrapper holds — `satisfies`, `as`, `<T>`, `!` and parentheses —
+ * unwrapped to the first node that is none of them. The wrappers stay in the file: the merge
+ * edits only what is inside.
+ */
+function unwrap(node: Expression | undefined): Expression | undefined {
+  if (
+    node?.type === 'TSSatisfiesExpression' ||
+    node?.type === 'TSAsExpression' ||
+    node?.type === 'TSTypeAssertion' ||
+    node?.type === 'TSNonNullExpression' ||
+    node?.type === 'ParenthesizedExpression'
+  ) {
+    return unwrap(node.expression)
+  }
+  return node
+}
+
+/**
+ * The object literal passed to `t.router(...)` by the `name` declaration, through a type-only
+ * wrapper (`t.router({...}) satisfies T`).
+ */
 function findRouter(source: Source, name: string): Router | undefined {
-  const call = initializerOf(source, name)
+  const call = unwrap(initializerOf(source, name))
   const [object] = call?.type === 'CallExpression' ? call.arguments : []
   return isObjectExpression(object) ? { source, object } : undefined
 }
