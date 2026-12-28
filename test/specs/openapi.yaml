@@ -115,6 +115,27 @@ paths:
       responses:
         '204':
           description: No Content
+  /posts/{postId}/notes:
+    post:
+      summary: Attach notes to a post
+      parameters:
+        - name: postId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        # No required flag: OpenAPI makes the body optional, so the body key is too.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: string
+                minLength: 1
+      responses:
+        '204':
+          description: No Content
   /posts/{postId}/labels:
     post:
       summary: Label a post

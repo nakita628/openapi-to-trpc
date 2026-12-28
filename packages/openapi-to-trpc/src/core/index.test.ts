@@ -415,6 +415,52 @@ describe('makeFiles merged input', () => {
     )
   })
 
+  it.each([
+    ['omitted', {}],
+    ['false', { required: false }],
+  ])('makes a body under body optional when its required flag is %s', (_, flag) => {
+    const content: Content = {
+      'application/json': { schema: { type: 'array', items: { type: 'integer' } } },
+    }
+    expect(itemLine({ parameters: [id], requestBody: { content, ...flag }, responses })).toBe(
+      `postItemsId:t.procedure.input(z.object({id:z.string(),body:z.array(z.int()).exactOptional()}))${STUB}`,
+    )
+  })
+
+  it('makes a body under body optional through the $ref of its Request Body Object', () => {
+    const optional = makeFiles(
+      {
+        openapi: '3.1.0',
+        info: { title: 'Items', version: '1' },
+        paths: {
+          '/items/{id}': {
+            post: {
+              parameters: [id],
+              requestBody: { $ref: '#/components/requestBodies/Ids' },
+              responses,
+            },
+          },
+        },
+        components: {
+          requestBodies: {
+            Ids: {
+              content: {
+                'application/json': { schema: { type: 'array', items: { type: 'integer' } } },
+              },
+            },
+          },
+        },
+      },
+      config({}),
+    )
+      .find((file) => file.path.endsWith('routes/items.ts'))
+      ?.code.split('\n')
+      .at(-1)
+    expect(optional).toBe(
+      `postItemsId:t.procedure.input(z.object({id:z.string(),body:z.array(z.int()).exactOptional()}))${STUB}`,
+    )
+  })
+
   it.each(['path', 'query'] as const)(
     'fails on a %s parameter named body beside a body under body',
     (location) => {
@@ -2072,6 +2118,12 @@ export const postsRouter = t.router({
   /** PUT /posts/{postId}/tags */
   putPostsPostIdTags: t.procedure
     .input(z.object({ postId: z.int(), body: z.array(z.string()) }))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
+  /** POST /posts/{postId}/notes */
+  postPostsPostIdNotes: t.procedure
+    .input(z.object({ postId: z.int(), body: z.array(z.string().min(1)).exactOptional() }))
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),

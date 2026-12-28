@@ -138,4 +138,25 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts/{postId}/notes */
+  postPostsPostIdNotes: t.procedure
+    .input(
+      type({
+        postId: 'number.integer',
+        'body?': type(
+          type('string').narrow(
+            (data, ctx) =>
+              globalThis.Array.from(data).length >= 1 ||
+              ctx.reject({
+                code: 'minLength',
+                rule: 1,
+                actual: globalThis.String(globalThis.Array.from(data).length),
+              }),
+          ),
+        ).array(),
+      }),
+    )
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
 })
