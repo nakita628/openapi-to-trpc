@@ -261,6 +261,33 @@ export const postsRouter = t.router({
 `)
   })
 
+  it.each([
+    ['satisfies', '}) satisfies { getPosts: unknown; postPosts: unknown }'],
+    ['as', '}) as typeof router'],
+    ['a non-null assertion', '})!'],
+    ['parentheses', '}))'],
+  ])('updates the procedures of a router wrapped in %s, twice, keeping the wrapper', (_, end) => {
+    const open = end === '}))' ? '(t.router({' : 't.router({'
+    const existing = `export const postsRouter = ${open}
+  getPosts: t.procedure.input(OldSchema).query(async () => []),
+  postPosts: t.procedure.mutation(async ({ input }) => db.posts.create(input)),
+${end}
+`
+    const merged = `import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = ${open}
+  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
+  postPosts: t.procedure.input(PostSchema).mutation(async ({ input }) => db.posts.create(input)),
+${end}
+`
+    const once = mergeRouter(existing, generated, ['../components'])
+    expect(once).toBe(merged)
+    // The imports a merge replaces leave their line breaks behind, which the formatter folds.
+    const twice = mergeRouter(once, generated, ['../components'])
+    expect(twice.replaceAll(/\n{2,}/gu, '\n')).toBe(merged)
+  })
+
   it('keeps the names the file imports itself from a library the generator imports', () => {
     const next = `import {initTRPC,TRPCError} from '@trpc/server'
 import { Schema } from 'effect'
