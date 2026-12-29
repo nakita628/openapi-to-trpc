@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+
 import { isRecord, resolveParameter, resolveRequestBody, schemaRefToName } from 'oas-truth'
 import type { OpenAPI, Parameter, Reference, RequestBody, Schema } from 'oas-truth'
 
@@ -31,7 +33,10 @@ function resolveParameters(
  * The schema of the JSON request body of an operation and whether the body is required, its
  * `$ref` followed to the Request Body Object it names. A body is optional unless that object says
  * `required: true`, as OpenAPI defaults it. A reference that cannot be followed fails generation,
- * as for a parameter.
+ * as for a parameter. The schema is the one every JSON media type with a schema declares, in any
+ * order: a JSON media type without one describes nothing a validator could check, so it leaves
+ * the others to say what the body is. JSON media types with different schemas fail generation:
+ * a procedure takes one input, which one validator checks.
  */
 function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBody | Reference) {
   const body = resolveRequestBody(requestBody, openapi)
@@ -40,7 +45,7 @@ function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBod
       `${operation}: the request body cannot be resolved (${body.error}). A request body is a Request Body Object, or a $ref to one in the same document.`,
     )
   }
-  const schema = jsonSchema(body.value.content)
+  const schema = requestBodySchema(operation, body.value.content)
   return schema === undefined ? undefined : { schema, required: body.value.required === true }
 }
 
@@ -360,15 +365,36 @@ export function makeInput(
 }
 
 /**
- * The schema of the first JSON media type of `content`, if it has one. A document can say
- * `schema: null` for a media type without a schema, which the type does not show: that is no
- * schema.
+ * The schema the JSON media types of a request body's `content` declare, whatever their order:
+ * the media types without a schema are left out, and the schemas of the rest must be the same.
  */
+function requestBodySchema(operation: string, content: RequestBody['content']): Schema | undefined {
+  const schemas = Object.entries(content ?? {}).flatMap(([mediaType, media]) => {
+    const schema = isJsonMediaType(mediaType) ? mediaSchema(media) : undefined
+    return schema === undefined ? [] : [[mediaType, schema] as const]
+  })
+  const [first, ...rest] = schemas
+  const other = rest.find(([, schema]) => !isDeepStrictEqual(schema, first?.[1]))
+  if (first !== undefined && other !== undefined) {
+    throw new Error(
+      `${operation}: the request body has different schemas for ${JSON.stringify(first[0])} and ${JSON.stringify(other[0])}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.`,
+    )
+  }
+  return first?.[1]
+}
+
+/**
+ * The schema of a media type, if it has one. A document can say `schema: null` for a media type
+ * without a schema, which the type does not show: that is no schema.
+ */
+function mediaSchema(media: NonNullable<RequestBody['content']>[string]): Schema | undefined {
+  return 'schema' in media && isRecord(media.schema) ? media.schema : undefined
+}
+
+/** The schema of the first JSON media type of `content`, if it has one. */
 export function jsonSchema(content: RequestBody['content']): Schema | undefined {
   const media = Object.entries(content ?? {}).find(([type]) => isJsonMediaType(type))?.[1]
-  return media !== undefined && 'schema' in media && isRecord(media.schema)
-    ? media.schema
-    : undefined
+  return media === undefined ? undefined : mediaSchema(media)
 }
 
 /**

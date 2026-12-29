@@ -221,6 +221,104 @@ describe('makeFiles media types', () => {
   })
 })
 
+/** The last line of `POST /items`, whose required request body has the content given. */
+const itemsBodyProcedure = (content: Content) =>
+  makeFiles(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Items', version: '1' },
+      paths: {
+        '/items': {
+          post: {
+            requestBody: { required: true, content },
+            responses: { '204': { description: 'No content' } },
+          },
+        },
+      },
+    },
+    config({}),
+  )
+    .find((file) => file.path.endsWith('routes/items.ts'))
+    ?.code.split('\n')
+    .at(-1)
+
+/** The error `POST /items` fails generation with, for the request body content given. */
+function itemsBodyFailure(content: Content) {
+  try {
+    return itemsBodyProcedure(content)
+  } catch (error) {
+    return error instanceof Error ? error.message : error
+  }
+}
+
+describe('makeFiles JSON media types of a request body', () => {
+  const stub = ".mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})"
+  // A document can give a media type no schema; the type of oas-truth cannot.
+  const schemaless = {} as never
+
+  it.each<[string, Content]>([
+    [
+      'before',
+      {
+        'application/json': schemaless,
+        'application/vnd.example+json': { schema: { type: 'string' } },
+      },
+    ],
+    [
+      'after',
+      {
+        'application/vnd.example+json': { schema: { type: 'string' } },
+        'application/json': schemaless,
+      },
+    ],
+  ])('checks the schema of one JSON media type with a schemaless one %s it', (_, content) => {
+    expect(itemsBodyProcedure(content)).toBe(`postItems:t.procedure.input(z.string())${stub}`)
+  })
+
+  it('takes the schema two JSON media types share, whatever the order of its keys', () => {
+    expect(
+      itemsBodyProcedure({
+        'application/json': { schema: { type: 'integer', minimum: 1 } },
+        'application/vnd.example+json': { schema: { minimum: 1, type: 'integer' } },
+      }),
+    ).toBe(`postItems:t.procedure.input(z.int().min(1))${stub}`)
+  })
+
+  it.each<[string, Content, string, string]>([
+    [
+      'as written',
+      {
+        'application/json': { schema: { type: 'string' } },
+        'application/vnd.example+json': { schema: { type: 'integer' } },
+      },
+      'application/json',
+      'application/vnd.example+json',
+    ],
+    [
+      'swapped',
+      {
+        'application/vnd.example+json': { schema: { type: 'integer' } },
+        'application/json': { schema: { type: 'string' } },
+      },
+      'application/vnd.example+json',
+      'application/json',
+    ],
+  ])('fails on JSON media types with different schemas, %s', (_, content, first, second) => {
+    expect(itemsBodyFailure(content)).toBe(
+      `POST /items: the request body has different schemas for ${JSON.stringify(first)} and ${JSON.stringify(second)}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.`,
+    )
+  })
+
+  it('leaves out a media type that is not JSON', () => {
+    expect(
+      itemsBodyProcedure({
+        'text/plain': { schema: { type: 'integer' } },
+        'application/json': { schema: { type: 'string' } },
+      }),
+    ).toBe(`postItems:t.procedure.input(z.string())${stub}`)
+  })
+})
+
 /** The last line of `GET /items`, with the parameters and the components given. */
 const itemsProcedure = (
   parameters: NonNullable<Operation['parameters']>,
