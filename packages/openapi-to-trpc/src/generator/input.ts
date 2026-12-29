@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util'
+
 import { isRecord, resolveParameter, resolveRequestBody, schemaRefToName } from 'oas-truth'
 import type { OpenAPI, Parameter, Reference, RequestBody, Schema } from 'oas-truth'
 
@@ -31,7 +33,10 @@ function resolveParameters(
  * The schema of the JSON request body of an operation and whether the body is required, its
  * `$ref` followed to the Request Body Object it names. A body is optional unless that object says
  * `required: true`, as OpenAPI defaults it. A reference that cannot be followed fails generation,
- * as for a parameter.
+ * as for a parameter. The schema is the one every JSON media type with a schema declares, in any
+ * order: a JSON media type without one describes nothing a validator could check, so it leaves
+ * the others to say what the body is. JSON media types with different schemas fail generation:
+ * a procedure takes one input, which one validator checks.
  */
 function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBody | Reference) {
   const body = resolveRequestBody(requestBody, openapi)
@@ -40,7 +45,7 @@ function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBod
       `${operation}: the request body cannot be resolved (${body.error}). A request body is a Request Body Object, or a $ref to one in the same document.`,
     )
   }
-  const schema = jsonSchema(body.value.content)
+  const schema = requestBodySchema(openapi, operation, body.value.content)
   return schema === undefined ? undefined : { schema, required: body.value.required === true }
 }
 
@@ -360,15 +365,189 @@ export function makeInput(
 }
 
 /**
- * The schema of the first JSON media type of `content`, if it has one. A document can say
- * `schema: null` for a media type without a schema, which the type does not show: that is no
- * schema.
+ * The schema the JSON media types of a request body's `content` declare, whatever their order:
+ * the media types without a schema are left out, and the schemas of the rest must be the same.
  */
+function requestBodySchema(
+  openapi: OpenAPI,
+  operation: string,
+  content: RequestBody['content'],
+): Schema | undefined {
+  const schemas = Object.entries(content ?? {}).flatMap(([mediaType, media]) => {
+    const schema = isJsonMediaType(mediaType)
+      ? bodyMediaSchema(followMediaType(openapi, media))
+      : undefined
+    return schema === undefined ? [] : [[mediaType, schema] as const]
+  })
+  const [first, ...rest] = schemas
+  const checked = first === undefined ? undefined : checkedSchema(openapi, first[1])
+  const other = rest.find(
+    ([, schema]) => !isDeepStrictEqual(checkedSchema(openapi, schema), checked),
+  )
+  if (first !== undefined && other !== undefined) {
+    throw new Error(
+      `${operation}: the request body has different schemas for ${JSON.stringify(first[0])} and ${JSON.stringify(other[0])}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.`,
+    )
+  }
+  return first?.[1]
+}
+
+const IGNORED_ANNOTATIONS: ReadonlySet<string> = new Set([
+  '$comment',
+  'deprecated',
+  'description',
+  'example',
+  'examples',
+  'externalDocs',
+  'title',
+  'xml',
+])
+
+/** The keywords whose value is a map of schemas, under names that are not keywords. */
+const SCHEMA_MAP_KEYWORDS: ReadonlySet<string> = new Set([
+  '$defs',
+  'definitions',
+  'dependentSchemas',
+  'patternProperties',
+  'properties',
+])
+
+/** The keywords whose value is a schema, or an array of schemas. */
+const SCHEMA_KEYWORDS: ReadonlySet<string> = new Set([
+  'additionalItems',
+  'additionalProperties',
+  'allOf',
+  'anyOf',
+  'contains',
+  'else',
+  'if',
+  'items',
+  'not',
+  'oneOf',
+  'prefixItems',
+  'propertyNames',
+  'then',
+  'unevaluatedItems',
+  'unevaluatedProperties',
+])
+
+/**
+ * What a validator written from `schema` checks, as a value two schemas can be compared by. Every
+ * `$ref` inside the document is replaced by what it names, at any depth, when nothing but
+ * annotations stands beside it: swagger-parser's `bundle` writes an object a document uses twice
+ * at the first place it meets it and points the second use at that place
+ * (`#/paths/~1items/post/requestBody/content/application~1json/schema`), so two media types that
+ * share a schema file differ only by this. A `$ref` with other keywords beside it, one that names
+ * nothing and one that leads back to itself are kept as they are written. The annotations that
+ * change no validator (`description`, `title`, `examples`, `x-...`) are left out, and the
+ * keywords whose order means nothing (`required`, `enum`, `type`) are sorted.
+ */
+function checkedSchema(openapi: OpenAPI, schema: unknown, seen: readonly string[] = []): unknown {
+  if (Array.isArray(schema)) return schema.map((member) => checkedSchema(openapi, member, seen))
+  if (!isRecord(schema)) return schema
+  const { $ref: ref, ...own } = schema
+  if (typeof ref === 'string' && Object.keys(own).every(isIgnored) && !seen.includes(ref)) {
+    const target = pointerTarget(openapi, ref)
+    if (target !== undefined) return checkedSchema(openapi, target, [...seen, ref])
+  }
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(([keyword]) => !isIgnored(keyword))
+      .map(([keyword, value]) => [keyword, checkedKeyword(openapi, keyword, value, seen)]),
+  )
+}
+
+/** A keyword of a schema, as `checkedSchema` compares it. */
+function checkedKeyword(
+  openapi: OpenAPI,
+  keyword: string,
+  value: unknown,
+  seen: readonly string[],
+): unknown {
+  // The keywords whose array is a set: the order of its members changes nothing.
+  if (['enum', 'required', 'type'].includes(keyword) && Array.isArray(value)) {
+    return value.map((member) => JSON.stringify(member)).toSorted()
+  }
+  if (SCHEMA_MAP_KEYWORDS.has(keyword) && isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([name, member]) => [name, checkedSchema(openapi, member, seen)]),
+    )
+  }
+  return SCHEMA_KEYWORDS.has(keyword) ? checkedSchema(openapi, value, seen) : value
+}
+
+/** The annotations no validator reads: what a schema says beside them is all it checks. */
+function isIgnored(keyword: string): boolean {
+  return IGNORED_ANNOTATIONS.has(keyword) || keyword.startsWith('x-')
+}
+
+/** A token of a JSON Pointer in a URI fragment, `%` escapes and then `~1` and `~0` decoded. */
+function decodePointerToken(token: string): string {
+  let decoded = token
+  try {
+    decoded = decodeURIComponent(token)
+  } catch {
+    // A `%` that starts no escape is the character itself.
+  }
+  return decoded.replaceAll('~1', '/').replaceAll('~0', '~')
+}
+
+/** What a `$ref` names inside `openapi` (`#/...`, a JSON Pointer), or `undefined`. */
+function pointerTarget(openapi: OpenAPI, ref: string): unknown {
+  if (!ref.startsWith('#/')) return undefined
+  return ref
+    .slice(2)
+    .split('/')
+    .map((token) => decodePointerToken(token))
+    .reduce<unknown>(
+      (value, token) =>
+        isRecord(value) || Array.isArray(value)
+          ? Object.entries(value).find(([key]) => key === token)?.[1]
+          : undefined,
+      openapi,
+    )
+}
+
+/**
+ * The Media Type Object `media` stands for: itself, or what its `$ref` names inside the document
+ * (`#/components/mediaTypes/...` in OpenAPI 3.2, or the place swagger-parser's `bundle` first put
+ * a media type the document uses twice), followed through further references.
+ */
+function followMediaType(openapi: OpenAPI, media: unknown): unknown {
+  const seen: string[] = []
+  let current = media
+  while (isRecord(current) && typeof current.$ref === 'string' && !seen.includes(current.$ref)) {
+    seen.push(current.$ref)
+    current = pointerTarget(openapi, current.$ref)
+  }
+  return current
+}
+
+/**
+ * The schema of a media type of a request body, as `mediaSchema` reads it, and a schema that is
+ * a boolean (OpenAPI 3.1) as the object that says the same: `true` takes any value, as `{}` does,
+ * and `false` none, as `{ not: {} }` does.
+ */
+function bodyMediaSchema(media: unknown): Schema | undefined {
+  if (isRecord(media) && typeof media.schema === 'boolean') {
+    return media.schema ? {} : { not: {} }
+  }
+  return mediaSchema(media)
+}
+
+/**
+ * The schema of a media type, if it has one. A document can say `schema: null` for a media type
+ * without a schema, or leave the media type itself empty (`null`), which the type does not show:
+ * that is no schema.
+ */
+function mediaSchema(media: unknown): Schema | undefined {
+  return isRecord(media) && isRecord(media.schema) ? media.schema : undefined
+}
+
+/** The schema of the first JSON media type of `content`, if it has one. */
 export function jsonSchema(content: RequestBody['content']): Schema | undefined {
   const media = Object.entries(content ?? {}).find(([type]) => isJsonMediaType(type))?.[1]
-  return media !== undefined && 'schema' in media && isRecord(media.schema)
-    ? media.schema
-    : undefined
+  return media === undefined ? undefined : mediaSchema(media)
 }
 
 /**
