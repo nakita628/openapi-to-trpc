@@ -28,10 +28,11 @@ const CONTRACT = ['input', 'output'] as const
 /**
  * The comment the generator writes above a procedure: the operation it is, by the method and the
  * path of the document (`/** GET /users/{id} *\/`). The path is one word, as the generator spells
- * it, so a sentence of the user's that starts with a method is not taken for one.
+ * it, so a sentence of the user's that starts with a method is not taken for one. A formatter
+ * may spread it over lines (`/**\n * GET /users/{id}\n *\/`): that is the same comment.
  */
 const OPERATION = new RegExp(
-  String.raw`^/\*\*\s*(?<operation>(?:${HTTP_METHODS.join('|').toUpperCase()}) /\S*?)\s*\*/$`,
+  String.raw`^/\*\*\s*(?:\*\s+)?(?<operation>(?:${HTTP_METHODS.join('|').toUpperCase()}) /\S*?)\s*\*/$`,
   'u',
 )
 
@@ -357,7 +358,7 @@ function leavingProcedures(
   if (isLegacy && unsure.length > 0) {
     const names = unsure.map((procedure) => procedure.name).join(', ')
     throw new Error(
-      `the router has no comment that names an operation (a file written before 0.5.2, or one whose comments were rewritten), so ${names}, which no operation of the document takes, cannot be told apart from a procedure whose operation left the document. Delete the ones whose operation is gone, or write the operation above each generated procedure as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them, on one line), then run again: a procedure without the comment is kept as yours once the router has them.`,
+      `the router has no comment that names an operation (a file written before 0.5.2), so ${names}, which no operation of the document takes, cannot be told apart from a procedure whose operation left the document. Delete the ones whose operation is gone, or write the operation above each generated procedure as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again: a procedure without the comment is kept as yours once the router has them.`,
     )
   }
   return unpaired.filter((procedure) => procedure.operation !== undefined)
@@ -397,7 +398,7 @@ function keptNames(
   if (clash !== undefined) {
     const operation = clash.operation === undefined ? '' : ` (${clash.operation})`
     throw new Error(
-      `the router already has an entry ${clash.name} that names no operation, which is kept as yours, and the procedure of an operation${operation} is now named ${clash.name} too: a router cannot hold two entries of one name. Rename or remove that entry, or write the operation it implements above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.`,
+      `the router already has an entry ${clash.name} that the merge keeps as it is (it names no operation, or it is not a procedure the merge updates), and the procedure of an operation${operation} is now named ${clash.name} too: a router cannot hold two entries of one name. Rename or remove that entry, or make it a procedure with the operation it implements written above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.`,
     )
   }
   return names

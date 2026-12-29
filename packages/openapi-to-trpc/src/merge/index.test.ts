@@ -432,20 +432,20 @@ export const postsRouter = t.router({
 `)
   })
 
-  it.each([
-    ['written before the comments', '', 'deletePosts'],
-    ['whose comments a formatter rewrote', '  /**\n   * GET /posts\n   */\n', 'deletePosts'],
-  ])('fails rather than guess on an unpaired procedure of a router %s', (_, comment, names) => {
-    const existing = `export const postsRouter = t.router({
+  it.each([['written before the comments', '', 'deletePosts']])(
+    'fails rather than guess on an unpaired procedure of a router %s',
+    (_, comment, names) => {
+      const existing = `export const postsRouter = t.router({
 ${comment}  getPosts: t.procedure.output(OldSchema).query(async () => []),
   deletePosts: t.procedure.mutation(async () => null),
   postPosts: t.procedure.input(OldSchema).mutation(async () => null),
 })
 `
-    expect(refusal(existing, generated, [])).toBe(
-      `refused: the router has no comment that names an operation (a file written before 0.5.2, or one whose comments were rewritten), so ${names}, which no operation of the document takes, cannot be told apart from a procedure whose operation left the document. Delete the ones whose operation is gone, or write the operation above each generated procedure as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them, on one line), then run again: a procedure without the comment is kept as yours once the router has them.`,
-    )
-  })
+      expect(refusal(existing, generated, [])).toBe(
+        `refused: the router has no comment that names an operation (a file written before 0.5.2), so ${names}, which no operation of the document takes, cannot be told apart from a procedure whose operation left the document. Delete the ones whose operation is gone, or write the operation above each generated procedure as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again: a procedure without the comment is kept as yours once the router has them.`,
+      )
+    },
+  )
 
   it('updates a subscription the user made of a generated procedure, by its comment', () => {
     const existing = `export const postsRouter = t.router({
@@ -473,7 +473,7 @@ ${comment}  getPosts: t.procedure.output(OldSchema).query(async () => []),
 `
     const next = generated.replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
     expect(refusal(existing, next, [])).toBe(
-      'refused: the router already has an entry getPosts that names no operation, which is kept as yours, and the procedure of an operation (GET /posts) is now named getPosts too: a router cannot hold two entries of one name. Rename or remove that entry, or write the operation it implements above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
+      'refused: the router already has an entry getPosts that the merge keeps as it is (it names no operation, or it is not a procedure the merge updates), and the procedure of an operation (GET /posts) is now named getPosts too: a router cannot hold two entries of one name. Rename or remove that entry, or make it a procedure with the operation it implements written above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
     )
   })
 
@@ -581,8 +581,32 @@ ${comment}  getPosts: t.procedure.output(OldSchema).query(async () => []),
 /** GET /users/{id} */
 getUsers:t.procedure.output(z.string()).${stub}})`
     expect(refusal(existing, next, [])).toBe(
-      'refused: the router already has an entry getUsers that names no operation, which is kept as yours, and the procedure of an operation (GET /users/{id}) is now named getUsers too: a router cannot hold two entries of one name. Rename or remove that entry, or write the operation it implements above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
+      'refused: the router already has an entry getUsers that the merge keeps as it is (it names no operation, or it is not a procedure the merge updates), and the procedure of an operation (GET /users/{id}) is now named getUsers too: a router cannot hold two entries of one name. Rename or remove that entry, or make it a procedure with the operation it implements written above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
     )
+  })
+
+  it('reads an operation comment a formatter spread over lines, and removes its procedure when the operation left', () => {
+    const existing = `export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  /**
+   * DELETE /posts
+   */
+  deletePosts: t.procedure.mutation(async () => null),
+  /** GET /posts */
+  getPosts: t.procedure.output(OldSchema).query(async () => []),
+  /** POST /posts */
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*(?<key>\w+):/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['stats', 'getPosts', 'postPosts'])
   })
 
   it('fails when an entry of the user has the name a renamed procedure takes', () => {
@@ -596,7 +620,7 @@ getUsers:t.procedure.output(z.string()).${stub}})`
 /** GET /users/{id} */
 getUsers:t.procedure.output(z.string()).${stub}})`
     expect(refusal(existing, next, [])).toBe(
-      'refused: the router already has an entry getUsers that names no operation, which is kept as yours, and the procedure of an operation (GET /users/{id}) is now named getUsers too: a router cannot hold two entries of one name. Rename or remove that entry, or write the operation it implements above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
+      'refused: the router already has an entry getUsers that the merge keeps as it is (it names no operation, or it is not a procedure the merge updates), and the procedure of an operation (GET /users/{id}) is now named getUsers too: a router cannot hold two entries of one name. Rename or remove that entry, or make it a procedure with the operation it implements written above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
     )
   })
 
