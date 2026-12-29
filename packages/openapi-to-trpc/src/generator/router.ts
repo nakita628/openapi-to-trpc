@@ -4,7 +4,7 @@ import type { Components, OpenAPI, Operation, PathItem, Schema } from 'oas-truth
 import { HTTP_METHODS } from '../constants/index.js'
 import { capitalize, toKebabCase, uniqueNames, words } from '../utils/index.js'
 import type { Context } from './components.js'
-import { contentSchema, makeInput, mediaSchema } from './input.js'
+import { contentSchema, makeInput } from './input.js'
 import type { Input } from './input.js'
 import { LIBRARIES } from './library.js'
 
@@ -275,13 +275,17 @@ export type RouterOutputs=inferRouterOutputs<typeof appRouter>`
  * The output of a procedure: the schema of the first `2xx` response whose JSON media types
  * declare one, each response's `$ref` followed to the Response Object it names. The JSON media
  * types of a response are read as those of a request body: in any order, a schemaless one adding
- * nothing, and different schemas failing generation. A reference that cannot be followed fails
+ * nothing, a boolean schema read as `{}` or `{ not: {} }`, and different schemas failing
+ * generation. A reference that cannot be followed fails
  * generation: read as no output, the merge would remove the `.output()` of the procedure.
  */
 function makeOutput(openapi: OpenAPI, operation: string, responses: Operation['responses']) {
+  // Once a response gives a schema, the reducer reads no further one, so a later 2xx response whose
+  // JSON media types conflict does not fail an output it does not give.
   return Object.entries(responses ?? {})
     .filter(([status]) => /^2(?:\d\d|XX)$/u.test(status))
-    .map(([status, response]) => {
+    .reduce<Schema | undefined>((found, [status, response]) => {
+      if (found !== undefined) return found
       const resolved = resolveResponse(response, openapi)
       if (!resolved.ok) {
         throw new Error(
@@ -291,10 +295,8 @@ function makeOutput(openapi: OpenAPI, operation: string, responses: Operation['r
       return contentSchema(openapi, operation, resolved.value.content, {
         name: `the ${status} response`,
         checks: 'output',
-        read: mediaSchema,
       })
-    })
-    .find((schema) => schema !== undefined)
+    }, undefined)
 }
 
 /** `users` for `/users/{id}`, `userProfiles` for `/user-profiles`, `root` for `/` or `/{id}`. */

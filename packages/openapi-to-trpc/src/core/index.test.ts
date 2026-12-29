@@ -558,6 +558,63 @@ describe('makeFiles JSON media types of a response', () => {
     )
   })
 
+  it('reads no further 2xx response once one gives a schema, even one whose media types conflict', () => {
+    expect(
+      itemsResponseProcedure({
+        '200': {
+          description: 'OK',
+          content: { 'application/json': { schema: { type: 'string' } } },
+        },
+        '206': {
+          description: 'Partial',
+          content: {
+            'application/json': { schema: { type: 'string' } },
+            'application/vnd.example+json': { schema: { type: 'integer' } },
+          },
+        },
+      }),
+    ).toBe(`getItems:t.procedure.output(z.string())${stub}`)
+  })
+
+  it.each<[string, Content, string]>([
+    ['false', { 'application/json': { schema: false as never } }, 'z.never()'],
+    ['{ not: {} }', { 'application/json': { schema: { not: {} } } }, 'z.never()'],
+    ['true', { 'application/json': { schema: true as never } }, 'z.any()'],
+    ['{}', { 'application/json': { schema: {} } }, 'z.any()'],
+  ])('checks the output against a schema of %s', (_, content, output) => {
+    expect(itemsResponseProcedure({ '200': { description: 'OK', content } })).toBe(
+      `getItems:t.procedure.output(${output})${stub}`,
+    )
+  })
+
+  it('stops at a 200 response whose schema is false rather than read the 201 response', () => {
+    expect(
+      itemsResponseProcedure({
+        '200': { description: 'OK', content: { 'application/json': { schema: false as never } } },
+        '201': {
+          description: 'Created',
+          content: { 'application/json': { schema: { type: 'string' } } },
+        },
+      }),
+    ).toBe(`getItems:t.procedure.output(z.never())${stub}`)
+  })
+
+  it('fails on a boolean schema beside a JSON media type with another schema', () => {
+    expect(
+      itemsResponseFailure({
+        '200': {
+          description: 'OK',
+          content: {
+            'application/json': { schema: true as never },
+            'application/vnd.example+json': { schema: { type: 'integer' } },
+          },
+        },
+      }),
+    ).toBe(
+      'GET /items: the 200 response has different schemas for "application/json" and "application/vnd.example+json", which one output cannot take: a procedure checks its output with one validator. Give the JSON media types of the 200 response the same schema, or keep one of them.',
+    )
+  })
+
   it('reads the next 2xx response when every JSON media type of the first has no schema', () => {
     expect(
       itemsResponseProcedure({

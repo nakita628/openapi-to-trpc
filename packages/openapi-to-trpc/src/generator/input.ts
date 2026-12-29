@@ -48,7 +48,6 @@ function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBod
   const schema = contentSchema(openapi, operation, body.value.content, {
     name: 'the request body',
     checks: 'input',
-    read: bodyMediaSchema,
   })
   return schema === undefined ? undefined : { schema, required: body.value.required === true }
 }
@@ -374,9 +373,8 @@ export function makeInput(
 /**
  * The schema the JSON media types of `content` declare, whatever their order: the media types
  * without a schema are left out, and the schemas of the rest must be the same, because a
- * procedure checks its input, or its output, with one validator. `subject.read` takes the schema
- * off a media type, and `subject.name` names the content in the message a conflict fails with
- * (`the request body`, `the 200 response`).
+ * procedure checks its input, or its output, with one validator. `subject.name` names the
+ * content in the message a conflict fails with (`the request body`, `the 200 response`).
  */
 export function contentSchema(
   openapi: OpenAPI,
@@ -385,12 +383,11 @@ export function contentSchema(
   subject: {
     readonly name: string
     readonly checks: 'input' | 'output'
-    readonly read: (media: unknown) => Schema | undefined
   },
 ): Schema | undefined {
   const schemas = Object.entries(content ?? {}).flatMap(([mediaType, media]) => {
     const schema = isJsonMediaType(mediaType)
-      ? subject.read(followMediaType(openapi, media))
+      ? contentMediaSchema(followMediaType(openapi, media))
       : undefined
     return schema === undefined ? [] : [[mediaType, schema] as const]
   })
@@ -539,11 +536,11 @@ function followMediaType(openapi: OpenAPI, media: unknown): unknown {
 }
 
 /**
- * The schema of a media type of a request body, as `mediaSchema` reads it, and a schema that is
- * a boolean (OpenAPI 3.1) as the object that says the same: `true` takes any value, as `{}` does,
- * and `false` none, as `{ not: {} }` does.
+ * The schema of a media type of a request body or a response, as `mediaSchema` reads it, and a
+ * schema that is a boolean (OpenAPI 3.1) as the object that says the same: `true` takes any
+ * value, as `{}` does, and `false` none, as `{ not: {} }` does.
  */
-function bodyMediaSchema(media: unknown): Schema | undefined {
+function contentMediaSchema(media: unknown): Schema | undefined {
   if (isRecord(media) && typeof media.schema === 'boolean') {
     return media.schema ? {} : { not: {} }
   }
@@ -555,7 +552,7 @@ function bodyMediaSchema(media: unknown): Schema | undefined {
  * without a schema, or leave the media type itself empty (`null`), which the type does not show:
  * that is no schema.
  */
-export function mediaSchema(media: unknown): Schema | undefined {
+function mediaSchema(media: unknown): Schema | undefined {
   return isRecord(media) && isRecord(media.schema) ? media.schema : undefined
 }
 
