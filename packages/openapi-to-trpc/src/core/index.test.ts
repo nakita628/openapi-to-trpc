@@ -222,7 +222,7 @@ describe('makeFiles media types', () => {
 })
 
 /** The last line of `POST /items`, whose required request body has the content given. */
-const itemsBodyProcedure = (content: Content) =>
+const itemsBodyProcedure = (content: Content, parameters: Operation['parameters'] = []) =>
   makeFiles(
     {
       openapi: '3.1.0',
@@ -230,6 +230,7 @@ const itemsBodyProcedure = (content: Content) =>
       paths: {
         '/items': {
           post: {
+            parameters,
             requestBody: { required: true, content },
             responses: { '204': { description: 'No content' } },
           },
@@ -243,9 +244,9 @@ const itemsBodyProcedure = (content: Content) =>
     .at(-1)
 
 /** The error `POST /items` fails generation with, for the request body content given. */
-function itemsBodyFailure(content: Content) {
+function itemsBodyFailure(content: Content, parameters: Operation['parameters'] = []) {
   try {
-    return itemsBodyProcedure(content)
+    return itemsBodyProcedure(content, parameters)
   } catch (error) {
     return error instanceof Error ? error.message : error
   }
@@ -305,7 +306,7 @@ describe('makeFiles JSON media types of a request body', () => {
     ],
   ])('fails on JSON media types with different schemas, %s', (_, content, first, second) => {
     expect(itemsBodyFailure(content)).toBe(
-      `POST /items: the request body has different schemas for ${JSON.stringify(first)} and ${JSON.stringify(second)}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body identical schemas, or keep one of them.`,
+      `POST /items: the request body has different schemas for ${JSON.stringify(first)} and ${JSON.stringify(second)}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.`,
     )
   })
 
@@ -321,6 +322,132 @@ describe('makeFiles JSON media types of a request body', () => {
         },
       }),
     ).toBe(`postItems:t.procedure.input(z.string().min(1))${stub}`)
+  })
+
+  it('takes a schema that a bundled $ref shares further down', () => {
+    const item: Schema = {
+      type: 'object',
+      required: ['id'],
+      properties: { id: { type: 'integer' } },
+    }
+    expect(
+      itemsBodyProcedure({
+        'application/json': { schema: { type: 'object', properties: { item } } },
+        'application/merge-patch+json': {
+          schema: {
+            type: 'object',
+            properties: {
+              item: {
+                // The type of oas-truth takes a $ref to components.schemas only; bundle writes this one.
+                $ref: '#/paths/~1items/post/requestBody/content/application~1json/schema/properties/item' as never,
+              },
+            },
+          },
+        },
+      }),
+    ).toBe(
+      `postItems:t.procedure.input(z.object({item:z.object({id:z.int()}).exactOptional()}))${stub}`,
+    )
+  })
+
+  it('takes schemas that differ only in annotations and in the order of required', () => {
+    expect(
+      itemsBodyProcedure({
+        'application/json': {
+          schema: {
+            type: 'object',
+            description: 'An item',
+            required: ['a', 'b'],
+            properties: { a: { type: 'string' }, b: { type: 'string', title: 'B' } },
+          },
+        },
+        'application/merge-patch+json': {
+          // A specification extension, which the type of oas-truth does not show.
+          schema: {
+            type: 'object',
+            required: ['b', 'a'],
+            properties: { a: { type: 'string' }, b: { type: 'string' } },
+            ...JSON.parse('{"x-note":"patch"}'),
+          },
+        },
+      }),
+    ).toBe(
+      `postItems:t.procedure.input(z.object({a:z.string(),b:z.string()}).meta({description:"An item"}))${stub}`,
+    )
+  })
+
+  it('fails on a $ref with a constraint beside it and the same $ref without one', () => {
+    const components = { schemas: { Name: { type: 'string' } } } as const
+    expect(
+      (() => {
+        try {
+          return makeFiles(
+            {
+              openapi: '3.1.0',
+              info: { title: 'Items', version: '1' },
+              paths: {
+                '/items': {
+                  post: {
+                    requestBody: {
+                      required: true,
+                      content: {
+                        'application/json': { schema: { $ref: '#/components/schemas/Name' } },
+                        'application/merge-patch+json': {
+                          schema: { $ref: '#/components/schemas/Name', maxLength: 5 },
+                        },
+                      },
+                    },
+                    responses: { '204': { description: 'No content' } },
+                  },
+                },
+              },
+              components,
+            },
+            config({}),
+          )
+        } catch (error) {
+          return error instanceof Error ? error.message : error
+        }
+      })(),
+    ).toBe(
+      'POST /items: the request body has different schemas for "application/json" and "application/merge-patch+json", which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.',
+    )
+  })
+
+  it('fails on a boolean schema beside an object schema', () => {
+    expect(
+      itemsBodyFailure({
+        'application/json': { schema: { type: 'string' } },
+        // A boolean schema (OpenAPI 3.1), which the type of oas-truth does not show.
+        'application/merge-patch+json': { schema: true as never },
+      }),
+    ).toBe(
+      'POST /items: the request body has different schemas for "application/json" and "application/merge-patch+json", which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.',
+    )
+  })
+
+  it('follows a media type given by a $ref, and a $ref through an array index', () => {
+    expect(
+      itemsBodyFailure(
+        {
+          'application/json': { schema: { type: 'string' } },
+          // The type of oas-truth cannot say a media type is a $ref; bundle and OpenAPI 3.2 can.
+          'application/merge-patch+json': {
+            $ref: '#/paths/~1items/post/parameters/0/content/application~1json',
+          } as never,
+        },
+        // A parameter whose content the media type given by a $ref names.
+        [
+          {
+            name: 'q',
+            in: 'query',
+            content: { 'application/json': { schema: { type: 'integer' } } },
+          },
+        ],
+      ),
+    ).toBe(
+      'POST /items: the request body has different schemas for "application/json" and "application/merge-patch+json", which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.',
+    )
   })
 
   it('takes an empty JSON media type after another for one without a schema', () => {
