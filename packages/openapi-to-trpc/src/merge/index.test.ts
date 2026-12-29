@@ -204,6 +204,7 @@ const take = 10
 
 export const postsRouter = t.router({
   getPosts: t.procedure.output(OldSchema).query(async () => db.posts.findMany({ take })),
+  /** DELETE /posts */
   deletePosts: t.procedure.mutation(async () => db.posts.deleteMany()),
 })
 `
@@ -358,7 +359,8 @@ postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:
   it('removes a procedure that left the document with its comments, and not the comma in one', () => {
     const existing = `export const postsRouter = t.router({
   getPosts: t.procedure.output(OldSchema).query(async () => []),
-  // Gone, with this comment
+  // Gone, with these comments
+  /** DELETE /posts */
   deletePosts: t.procedure.mutation(async () => null) /* a comma, in a comment */ ,
   postPosts: t.procedure.input(OldSchema).mutation(async () => null), // kept, as is
 })
@@ -374,7 +376,255 @@ export const postsRouter = t.router({
 `)
   })
 
-  it('updates a procedure in parentheses, and keeps one whose resolver is not called by name', () => {
+  it('keeps the procedures of the user, a query and a subscription without an operation, on every run', () => {
+    const existing = `export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  live: t.procedure.subscription(async function* () {
+    yield 1
+  }),
+  /** GET /posts */
+  getPosts: t.procedure.output(OldSchema).query(async () => []),
+  /** POST /posts */
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+    const merged = `import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  live: t.procedure.subscription(async function* () {
+    yield 1
+  }),
+  /** GET /posts */
+  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
+  /** POST /posts */
+  postPosts: t.procedure.input(PostSchema).mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    const once = mergeRouter(existing, next, ['../components'])
+    expect(once).toBe(merged)
+    const twice = mergeRouter(once, next, ['../components'])
+    expect(twice.replaceAll(/\n{2,}/gu, '\n')).toBe(merged)
+  })
+
+  it('removes a procedure whose operation left the document, beside a kept one of the user', () => {
+    const existing = `export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  /** DELETE /posts */
+  deletePosts: t.procedure.mutation(async () => null),
+  getPosts: t.procedure.output(OldSchema).query(async () => []),
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
+  postPosts: t.procedure.input(PostSchema).mutation(async () => null),
+})
+`)
+  })
+
+  it.each([['written before the comments', '', 'deletePosts']])(
+    'fails rather than guess on an unpaired procedure of a router %s',
+    (_, comment, names) => {
+      const existing = `export const postsRouter = t.router({
+${comment}  getPosts: t.procedure.output(OldSchema).query(async () => []),
+  deletePosts: t.procedure.mutation(async () => null),
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+      expect(refusal(existing, generated, [])).toBe(
+        `refused: the router has no comment that names an operation (a file written before 0.5.2), so ${names}, which no operation of the document takes, cannot be told apart from a procedure whose operation left the document. Delete the ones whose operation is gone, or write the operation above each generated procedure as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again: a procedure without the comment is kept as yours once the router has them.`,
+      )
+    },
+  )
+
+  it('updates a subscription the user made of a generated procedure, by its comment', () => {
+    const existing = `export const postsRouter = t.router({
+  /** GET /posts */
+  getPosts: t.procedure.output(OldSchema).subscription(async function* () {}),
+})
+`
+    const next = generated.replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+    expect(mergeRouter(existing, next, ['../components']).split('\n').slice(3, 6)).toStrictEqual([
+      'export const postsRouter = t.router({',
+      '  /** GET /posts */',
+      '  getPosts: t.procedure.output(z.array(PostSchema)).subscription(async function* () {}),',
+    ])
+  })
+
+  it.each([
+    ['quoted', "'getPosts': t.procedure.query(() => 'old'),"],
+    ['wrapped', "getPosts: (t.procedure.query(() => 'old')),"],
+  ])('fails when a %s entry of the user has the name a renamed procedure takes', (_, entry) => {
+    const existing = `export const postsRouter = t.router({
+  ${entry}
+  /** GET /posts */
+  listPosts: t.procedure.query(() => 'B'),
+})
+`
+    const next = generated.replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+    expect(refusal(existing, next, [])).toBe(
+      'refused: the router already has an entry getPosts that the merge keeps as it is (it names no operation, or it is not a procedure the merge updates), and the procedure of an operation (GET /posts) is now named getPosts too: a router cannot hold two entries of one name. Rename or remove that entry, or make it a procedure with the operation it implements written above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
+    )
+  })
+
+  it('adds no procedure beside a quoted entry of the user that has its name', () => {
+    const existing = `export const postsRouter = t.router({
+  'getPosts': t.procedure.query(() => 'mine'),
+  /** POST /posts */
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*'?(?<key>\w+)'?:/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['getPosts', 'postPosts'])
+  })
+
+  it('keeps a computed key of a paired procedure beside an entry of the user', () => {
+    const existing = `export const postsRouter = t.router({
+  getPosts: t.procedure.query(() => 'mine'),
+  /** GET /posts */
+  [K]: t.procedure.query(() => 'generated'),
+})
+`
+    const next = generated.replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*(?<key>\[?\w+\]?):/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['getPosts', '[K]', 'postPosts'])
+  })
+
+  it('keeps a numbered procedure of the user beside one paired by its comment', () => {
+    const existing = `export const postsRouter = t.router({
+  /** GET /posts */
+  getPosts: t.procedure.query(() => 'list'),
+  getPosts2: t.procedure.query(() => 'mine'),
+  /** POST /posts */
+  postPosts: t.procedure.mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*(?<key>\w+):/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['getPosts', 'getPosts2', 'postPosts'])
+  })
+
+  it('keeps a procedure of the user beside a generated one given as a variable, on every run', () => {
+    const existing = `export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  /** GET /posts */
+  getPosts: getPostsProcedure,
+  /** POST /posts */
+  postPosts: postPostsProcedure,
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*(?<key>\w+):/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['stats', 'getPosts', 'postPosts'])
+  })
+
+  it('fails when a procedure without a comment pairs by name beside a numbered one, in a file with comments', () => {
+    const existing = `export const postsRouter = t.router({
+  getPosts: t.procedure.query(() => 'list'),
+  getPosts2: t.procedure.query(() => 'other'),
+  /** POST /posts */
+  postPosts: t.procedure.mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(refusal(existing, next, [])).toBe(
+      'refused: the procedure getPosts does not say which operation it implements, and getPosts is a name that more than one operation has been given: they are numbered in document order (getPosts, getPosts2), so after a change to the document the name alone may belong to another operation, and its resolver would be given to that one. Write the operation above the procedure, and above every procedure numbered with it, as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again. In the document as it is now, getPosts is GET /posts.',
+    )
+  })
+
+  it.each([
+    ['a shorthand', 'getUsers,'],
+    ['a method', "getUsers() {\n    return 'mine'\n  },"],
+  ])('fails when %s entry of the user has the name a renamed procedure takes', (_, entry) => {
+    const existing = `export const usersRouter = t.router({
+  ${entry}
+  /** GET /users/{id} */
+  getUsers2: t.procedure.output(z.string()).query(() => 'by id'),
+})
+`
+    const next = `${head}export const usersRouter=t.router({
+/** GET /users/{id} */
+getUsers:t.procedure.output(z.string()).${stub}})`
+    expect(refusal(existing, next, [])).toBe(
+      'refused: the router already has an entry getUsers that the merge keeps as it is (it names no operation, or it is not a procedure the merge updates), and the procedure of an operation (GET /users/{id}) is now named getUsers too: a router cannot hold two entries of one name. Rename or remove that entry, or make it a procedure with the operation it implements written above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
+    )
+  })
+
+  it('reads an operation comment a formatter spread over lines, and removes its procedure when the operation left', () => {
+    const existing = `export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  /**
+   * DELETE /posts
+   */
+  deletePosts: t.procedure.mutation(async () => null),
+  /** GET /posts */
+  getPosts: t.procedure.output(OldSchema).query(async () => []),
+  /** POST /posts */
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*(?<key>\w+):/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['stats', 'getPosts', 'postPosts'])
+  })
+
+  it('fails when an entry of the user has the name a renamed procedure takes', () => {
+    const existing = `export const usersRouter = t.router({
+  getUsers: t.procedure.query(() => 'old list'),
+  /** GET /users/{id} */
+  getUsers2: t.procedure.output(z.string()).query(() => 'by id'),
+})
+`
+    const next = `${head}export const usersRouter=t.router({
+/** GET /users/{id} */
+getUsers:t.procedure.output(z.string()).${stub}})`
+    expect(refusal(existing, next, [])).toBe(
+      'refused: the router already has an entry getUsers that the merge keeps as it is (it names no operation, or it is not a procedure the merge updates), and the procedure of an operation (GET /users/{id}) is now named getUsers too: a router cannot hold two entries of one name. Rename or remove that entry, or make it a procedure with the operation it implements written above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
+    )
+  })
+
+  it('updates a procedure in parentheses, and keeps one whose resolver is not called by name without adding a second of its name', () => {
     const existing = `export const postsRouter = t.router({
   getPosts: (t.procedure.output(OldSchema).query(async () => [])),
   'postPosts': t.procedure.input(OldSchema)['mutation'](async () => null),
@@ -387,7 +637,7 @@ import {PostSchema} from '../components'
 export const postsRouter = t.router({
   getPosts: (t.procedure.output(z.array(PostSchema)).query(async () => [])),
   'postPosts': t.procedure.input(OldSchema)['mutation'](async () => null),
-postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})
+})
 `)
   })
 

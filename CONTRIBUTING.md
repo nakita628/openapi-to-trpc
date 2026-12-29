@@ -234,7 +234,11 @@ operation left the document is removed. A procedure is matched with its operatio
 the generator writes above it (`/** GET /users/{id} */`, the method and the path of the
 document), and takes the name the operation has now: a name two operations share is numbered in
 document order, so the name alone does not say whose a resolver is. Without the comment a
-procedure is matched by name, and refused when that name is a shared one. Every router file is
+procedure is matched by name, and refused when that name is a shared one; one that no operation
+takes by name is the user's (a query or a subscription of their own), and is kept: only a
+procedure whose comment names an operation is removed, and a kept one whose name a procedure
+takes fails the merge. In a router where no entry has the comment (written before 0.5.2), an
+unpaired procedure without one fails the merge too: it may be either. Every router file is
 merged before the first file is written, so a refused merge leaves the output as it was. Everything else is the user's and kept — resolvers, the
 procedure a chain builds on (middleware), `.use()` / `.meta()`, comments, other router entries,
 other imports and code (a customized `initTRPC`, helpers).

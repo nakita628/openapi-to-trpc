@@ -28,10 +28,11 @@ const CONTRACT = ['input', 'output'] as const
 /**
  * The comment the generator writes above a procedure: the operation it is, by the method and the
  * path of the document (`/** GET /users/{id} *\/`). The path is one word, as the generator spells
- * it, so a sentence of the user's that starts with a method is not taken for one.
+ * it, so a sentence of the user's that starts with a method is not taken for one. A formatter
+ * may spread it over lines (`/**\n * GET /users/{id}\n *\/`): that is the same comment.
  */
 const OPERATION = new RegExp(
-  String.raw`^/\*\*\s*(?<operation>(?:${HTTP_METHODS.join('|').toUpperCase()}) /\S*?)\s*\*/$`,
+  String.raw`^/\*\*\s*(?:\*\s+)?(?<operation>(?:${HTTP_METHODS.join('|').toUpperCase()}) /\S*?)\s*\*/$`,
   'u',
 )
 
@@ -71,8 +72,10 @@ type Procedure = {
  *   no operation of the document, or that has none, is the generated one of the same name, and
  *   is given the comment
  * - Procedures only in the generated router: added with the `NOT_IMPLEMENTED` stub
- * - Procedures only in the existing router: removed (the operation left the document); any other
- *   entry of the router object (a nested router, a spread) is kept
+ * - Procedures only in the existing router: removed when the comment above names an operation
+ *   (the operation left the document). A procedure without that comment (a hand-written query or
+ *   subscription) and any other entry of the router object (a nested router, a spread) are the
+ *   user's, and kept; one whose name a procedure takes now fails the merge
  * - Imports of a generated component module (`components`): replaced by the generated imports, so
  *   a schema that left the document does not stay behind as an import of a name the module no
  *   longer exports
@@ -259,7 +262,7 @@ function appendMissing(prev: Source, next: Source): Edit {
 }
 
 /** The name of a property as its source spells it: `getPosts`, `'get-posts'`, `[key]`. */
-function nameOf(source: Source, property: ObjectProperty) {
+function nameOf(source: Source, property: Pick<ObjectProperty, 'key' | 'computed'>) {
   const key = textOf(source, property.key)
   return property.computed ? `[${key}]` : key
 }
@@ -284,24 +287,12 @@ function triviaStart(router: Router, property: ObjectExpression['properties'][nu
 function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>): readonly Edit[] {
   const generated = findProcedures(next)
   const procedures = findProcedures(prev)
+  const isLegacy = !hasOperationComment(prev)
   const pairs = pairProcedures(procedures, generated, shared)
   const removed = new Set<ObjectExpression['properties'][number]>(
-    procedures
-      .filter((procedure) => !procedure.owned && !pairs.has(procedure))
-      .map((procedure) => procedure.property),
+    leavingProcedures(procedures, pairs, isLegacy).map((procedure) => procedure.property),
   )
-  // The names that stay as they are: every entry but a removed procedure, and but a kept one,
-  // which has the name of its generated procedure from here on.
-  const kept = new Set<ObjectExpression['properties'][number]>(
-    Array.from(pairs.keys(), (procedure) => procedure.property),
-  )
-  const names = new Set(
-    prev.object.properties.flatMap((property) =>
-      isPropertyAssignment(property) && !removed.has(property) && !kept.has(property)
-        ? [nameOf(prev.source, property)]
-        : [],
-    ),
-  )
+  const names = keptNames(prev, removed, pairs)
   const taken = new Set(pairs.values())
   const added = generated
     .filter((procedure) => !taken.has(procedure) && !names.has(procedure.name))
@@ -332,6 +323,85 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
       ? [{ start: close, end: close, text: `${lead}${added.join(',\n')}` }]
       : []),
   ]
+}
+
+/**
+ * Whether a comment above an entry of the router names an operation: a file written before 0.5.2
+ * has none, and the generator writes one above every procedure it adds, whatever form the user
+ * gives the entries.
+ */
+function hasOperationComment(router: Router) {
+  const { source, object } = router
+  return object.properties.some((property) => {
+    const from = triviaStart(router, property)
+    return source.comments.some(
+      (span) =>
+        span.start >= from && span.end <= property.start && OPERATION.test(textOf(source, span)),
+    )
+  })
+}
+
+/**
+ * The procedures of the file that go: those no generated procedure pairs with and whose comment
+ * names an operation. One without the comment is the user's (a query or a subscription of their
+ * own), and stays. In a router where no entry has the comment (written before 0.5.2) the comment
+ * tells nothing, so an unpaired procedure without one fails the merge rather than be removed or
+ * kept on a guess. A wrapped procedure without the comment is always the user's.
+ */
+function leavingProcedures(
+  procedures: readonly Procedure[],
+  pairs: ReadonlyMap<Procedure, Procedure>,
+  isLegacy: boolean,
+): readonly Procedure[] {
+  const unpaired = procedures.filter((procedure) => !pairs.has(procedure) && !procedure.owned)
+  const unsure = unpaired.filter((procedure) => procedure.operation === undefined)
+  if (isLegacy && unsure.length > 0) {
+    const names = unsure.map((procedure) => procedure.name).join(', ')
+    throw new Error(
+      `the router has no comment that names an operation (a file written before 0.5.2), so ${names}, which no operation of the document takes, cannot be told apart from a procedure whose operation left the document. Delete the ones whose operation is gone, or write the operation above each generated procedure as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again: a procedure without the comment is kept as yours once the router has them.`,
+    )
+  }
+  return unpaired.filter((procedure) => procedure.operation !== undefined)
+}
+
+/**
+ * The names that stay as they are: every entry of the router but a removed procedure, and but a
+ * kept one, which has the name of its generated procedure from here on. A kept entry of the user
+ * that has the name a procedure takes now fails the merge: the object would hold two properties
+ * of one name.
+ */
+function keptNames(
+  prev: Router,
+  removed: ReadonlySet<ObjectExpression['properties'][number]>,
+  pairs: ReadonlyMap<Procedure, Procedure>,
+): ReadonlySet<string> {
+  const kept = new Set<ObjectExpression['properties'][number]>(
+    Array.from(pairs.keys(), (procedure) => procedure.property),
+  )
+  // Every property counts, a shorthand (`{ getUsers }`) and a method (`getUsers() {}`) too.
+  const entries = prev.object.properties.filter(
+    (property) => property.type === 'Property' && !removed.has(property) && !kept.has(property),
+  )
+  // A key also counts by the name it gives the entry: `'getUsers'` is `getUsers`.
+  const names = new Set(
+    entries.flatMap((property) => {
+      if (property.type !== 'Property') return []
+      const name = nameOf(prev.source, property)
+      return property.key.type === 'Literal' ? [name, String(property.key.value)] : [name]
+    }),
+  )
+  // A computed key keeps its name (`updateOperation`), so it takes no other.
+  const clash = [...pairs]
+    .filter(([procedure]) => !procedure.property.computed)
+    .map(([, update]) => update)
+    .find((update) => names.has(update.name))
+  if (clash !== undefined) {
+    const operation = clash.operation === undefined ? '' : ` (${clash.operation})`
+    throw new Error(
+      `the router already has an entry ${clash.name} that the merge keeps as it is (it names no operation, or it is not a procedure the merge updates), and the procedure of an operation${operation} is now named ${clash.name} too: a router cannot hold two entries of one name. Rename or remove that entry, or make it a procedure with the operation it implements written above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.`,
+    )
+  }
+  return names
 }
 
 /**
