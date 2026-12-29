@@ -5,7 +5,7 @@ import path from 'node:path'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect } from 'effect'
 import { parseOpenAPI } from 'oas-truth'
-import type { Content, OpenAPI, Operation, Schema } from 'oas-truth'
+import type { Content, OpenAPI, Operation, RequestBody, Schema } from 'oas-truth'
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 
 import { parseConfig } from '../config/index.js'
@@ -299,6 +299,65 @@ const itemLine = (post: Operation) =>
     ?.code.split('\n')
     .at(-1)
 
+/** The router of `POST /pets` for the library given, whose request body is all its input. */
+const petsRouter = (schema: string, requestBody: RequestBody) =>
+  makeFiles(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Pets', version: '1' },
+      paths: { '/pets': { post: { requestBody, responses: { '204': { description: 'none' } } } } },
+      components: {
+        schemas: {
+          Pet: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+        },
+      },
+    },
+    config({ schema }),
+  ).find((file) => file.path.endsWith('routes/pets.ts'))?.code
+
+describe('makeFiles optional input', () => {
+  const STUB = ".mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})"
+  const names: Content = {
+    'application/json': { schema: { type: 'array', items: { type: 'string' } } },
+  }
+
+  it.each([
+    ['zod', 'z.optional(z.array(z.string()))'],
+    ['valibot', 'v.optional(v.array(v.string()))'],
+    ['arktype', `type("string[]").or('undefined')`],
+    ['effect', 'Schema.toStandardSchemaV1(Schema.UndefinedOr(Schema.Array(Schema.String)))'],
+  ])(
+    'lets a call leave out an optional body that is all its input with %s',
+    (schema, validator) => {
+      expect(petsRouter(schema, { content: names })?.split('\n').at(-1)).toBe(
+        `postPets:t.procedure.input(${validator})${STUB}`,
+      )
+    },
+  )
+
+  it('keeps a required body that is all its input required', () => {
+    expect(petsRouter('zod', { required: true, content: names })?.split('\n').at(-1)).toBe(
+      `postPets:t.procedure.input(z.array(z.string()))${STUB}`,
+    )
+  })
+
+  it.each<[string, readonly string[]]>([
+    ['zod', ["import * as z from 'zod'"]],
+    ['valibot', ["import * as v from 'valibot'"]],
+    ['arktype', []],
+    ['effect', ["import { Schema } from 'effect'"]],
+  ])('imports what the optional wrapper of a component body needs with %s', (schema, imports) => {
+    const code = petsRouter(schema, {
+      content: { 'application/json': { schema: { $ref: '#/components/schemas/Pet' } } },
+    })
+    expect(code?.split('\n').slice(0, imports.length + 2)).toStrictEqual([
+      "import {initTRPC,TRPCError} from '@trpc/server'",
+      ...imports,
+      "import {PetSchema} from '../components'",
+    ])
+  })
+})
+
 describe('makeFiles merged input', () => {
   const id = { name: 'id', in: 'path', required: true, schema: { type: 'string' } } as const
   const responses = { '204': { description: 'none' } }
@@ -461,6 +520,79 @@ describe('makeFiles merged input', () => {
     )
   })
 
+  /** `POST /items/{id}` with an optional JSON body of the schema given. */
+  const optionalPost = (schema: Schema): Operation => ({
+    parameters: [id],
+    requestBody: { content: { 'application/json': { schema } } },
+    responses,
+  })
+
+  it.each<[string, Schema, string]>([
+    [
+      'no field it requires',
+      { type: 'object', properties: { note: { type: 'string' } } },
+      'z.object({id:z.string(),note:z.string().exactOptional()})',
+    ],
+    [
+      'no field it requires but a parameter',
+      {
+        type: 'object',
+        required: ['id'],
+        properties: { id: { type: 'integer' }, note: { type: 'string' } },
+        additionalProperties: false,
+      },
+      'z.strictObject({id:z.string(),note:z.string().exactOptional()})',
+    ],
+  ])('flattens an optional body next to a parameter when it has %s', (_, schema, validator) => {
+    expect(itemLine(optionalPost(schema))).toBe(
+      `postItemsId:t.procedure.input(${validator})${STUB}`,
+    )
+  })
+
+  it.each<[string, Schema, string]>([
+    [
+      'a field it requires',
+      { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },
+      'z.object({name:z.string()})',
+    ],
+    [
+      'a field it requires, in a component it refers to',
+      { $ref: '#/components/schemas/Named' },
+      'NamedSchema',
+    ],
+    [
+      'an allOf',
+      {
+        type: 'object',
+        properties: { note: { type: 'string' } },
+        allOf: [{ type: 'object', properties: { tag: { type: 'string' } } }],
+      },
+      'z.intersection(z.looseObject({note:z.string().exactOptional()}),z.object({tag:z.string().exactOptional()}))',
+    ],
+    [
+      'an anyOf',
+      {
+        type: 'object',
+        properties: { note: { type: 'string' } },
+        anyOf: [{ type: 'object', properties: { tag: { type: 'string' } } }],
+      },
+      'z.intersection(z.looseObject({note:z.string().exactOptional()}),z.union([z.object({tag:z.string().exactOptional()})]))',
+    ],
+    [
+      'a oneOf',
+      {
+        type: 'object',
+        properties: { note: { type: 'string' } },
+        oneOf: [{ type: 'object', properties: { tag: { type: 'string' } } }],
+      },
+      'z.intersection(z.looseObject({note:z.string().exactOptional()}),z.xor([z.object({tag:z.string().exactOptional()})]))',
+    ],
+  ])('puts an optional body under body beside a parameter when it has %s', (_, schema, body) => {
+    expect(itemLine(optionalPost(schema))).toBe(
+      `postItemsId:t.procedure.input(z.object({id:z.string(),body:${body}.exactOptional()}))${STUB}`,
+    )
+  })
+
   it.each(['path', 'query'] as const)(
     'fails on a %s parameter named body beside a body under body',
     (location) => {
@@ -620,7 +752,7 @@ const t=initTRPC.create()
 
 export const tagsRouter=t.router({
 /** POST /tags */
-postTags:t.procedure.input(z.object({name:z.string().exactOptional()})).output(TagSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`,
+postTags:t.procedure.input(z.optional(z.object({name:z.string().exactOptional()}))).output(TagSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`,
     ])
   })
 })
@@ -2085,6 +2217,10 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts/import */
+  postPostsImport: t.procedure.input(z.optional(z.array(CreatePostSchema))).mutation(() => {
+    throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+  }),
   /** GET /posts/search */
   getPostsSearch: t.procedure
     .input(
@@ -2106,7 +2242,7 @@ export const postsRouter = t.router({
     }),
   /** PUT /posts/{postId} */
   putPostsPostId: t.procedure
-    .input(z.object({ postId: z.int().min(1), title: z.string().min(1).max(200) }))
+    .input(z.object({ postId: z.int().min(1), body: CreatePostSchema.exactOptional() }))
     .output(PostSchema)
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })

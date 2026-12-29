@@ -1,0 +1,369 @@
+import { isRecord, resolveParameter, resolveRequestBody, schemaRefToName } from 'oas-truth'
+import type { OpenAPI, Parameter, Reference, RequestBody, Schema } from 'oas-truth'
+
+/**
+ * The path and query parameters of an operation, each `$ref` followed to the Parameter Object
+ * it names, through an alias in `components.parameters` too. An operation-level parameter
+ * overrides a path-level one with the same location and name. A reference that cannot be
+ * followed fails generation: read as no parameter, it would leave the input unchecked.
+ */
+function resolveParameters(
+  openapi: OpenAPI,
+  operation: string,
+  parameters: readonly (Parameter | Reference)[],
+) {
+  const resolved = parameters.flatMap((p) => {
+    const param = resolveParameter(p, openapi)
+    if (!param.ok) {
+      throw new Error(
+        `${operation}: a parameter cannot be resolved (${param.error}). A parameter is a Parameter Object, or a $ref to one in the same document.`,
+      )
+    }
+    const { value } = param
+    return value.in === 'path' || value.in === 'query'
+      ? [[`${value.in}:${value.name}`, value] as const]
+      : []
+  })
+  return [...new Map(resolved).values()]
+}
+
+/**
+ * The schema of the JSON request body of an operation and whether the body is required, its
+ * `$ref` followed to the Request Body Object it names. A body is optional unless that object says
+ * `required: true`, as OpenAPI defaults it. A reference that cannot be followed fails generation,
+ * as for a parameter.
+ */
+function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBody | Reference) {
+  const body = resolveRequestBody(requestBody, openapi)
+  if (!body.ok) {
+    throw new Error(
+      `${operation}: the request body cannot be resolved (${body.error}). A request body is a Request Body Object, or a $ref to one in the same document.`,
+    )
+  }
+  const schema = jsonSchema(body.value.content)
+  return schema === undefined ? undefined : { schema, required: body.value.required === true }
+}
+
+/**
+ * What a schema says that no validator checks: the annotations of JSON Schema and OpenAPI. A
+ * flattened input leaves them out, as it does the specification extensions (`x-...`).
+ */
+const ANNOTATIONS: ReadonlySet<string> = new Set([
+  '$comment',
+  'default',
+  'deprecated',
+  'description',
+  'example',
+  'examples',
+  'externalDocs',
+  'readOnly',
+  'title',
+  'writeOnly',
+  'xml',
+])
+
+/**
+ * The keywords of an object body a flattened input keeps. Each says what the object takes of the
+ * properties it declares (`required`, `additionalProperties`, `unevaluatedProperties`), or
+ * composes it with subschemas (`allOf`, `anyOf`, `oneOf`, and the `discriminator` of one) that
+ * are held to read none of the parameters, so the parameters added beside the properties change
+ * nothing the body accepts.
+ */
+const FLATTENED_KEYWORDS: ReadonlySet<string> = new Set([
+  'type',
+  'properties',
+  'required',
+  'additionalProperties',
+  'unevaluatedProperties',
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'discriminator',
+])
+
+/**
+ * The keywords a subschema of a flattened body may have. None of them says anything of a key it
+ * does not name, as `additionalProperties`, `minProperties` or `not` would of the parameters.
+ */
+const SUBSCHEMA_KEYWORDS: ReadonlySet<string> = new Set([
+  '$ref',
+  'type',
+  'properties',
+  'required',
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'discriminator',
+])
+
+/** Whether a keyword of a schema is one no validator checks: an annotation, or an extension. */
+function isAnnotation(keyword: string): boolean {
+  return ANNOTATIONS.has(keyword) || keyword.startsWith('x-')
+}
+
+/**
+ * The schema `schema` stands for: itself, or the component of `components.schemas` its `$ref`
+ * names, followed through further references. `undefined` for a reference to anything else, one
+ * that leads back to itself, or one beside which the schema says more than annotations.
+ */
+function dereference(
+  openapi: OpenAPI,
+  schema: Schema,
+  seen: readonly string[] = [],
+): Schema | undefined {
+  const { $ref: ref, ...own } = schema
+  if (typeof ref !== 'string') return schema
+  const target = ref.startsWith('#/components/schemas/')
+    ? openapi.components?.schemas?.[schemaRefToName(ref)]
+    : undefined
+  if (seen.includes(ref) || !isRecord(target) || !Object.keys(own).every(isAnnotation)) {
+    return undefined
+  }
+  return dereference(openapi, target, [...seen, ref])
+}
+
+/** Whether every subschema of a composition keyword (`allOf`, `anyOf`, `oneOf`) reads none of `names`. */
+function areParameterBlind(
+  openapi: OpenAPI,
+  members: unknown,
+  names: readonly string[],
+  seen: readonly string[],
+): boolean {
+  return (
+    members === undefined ||
+    (Array.isArray(members) &&
+      members.every((member) => isParameterBlind(openapi, member, names, seen)))
+  )
+}
+
+/**
+ * The keys a schema names: those of its `properties` and its `required`, and the property its
+ * `discriminator` reads, which the members it chooses between are held to whether they name it or
+ * not.
+ */
+function namedKeys(schema: { readonly [keyword: string]: unknown }): readonly unknown[] {
+  const { properties, required, discriminator } = schema
+  return [
+    ...(isRecord(properties) ? Object.keys(properties) : []),
+    ...(Array.isArray(required) ? required.filter((key: unknown) => typeof key === 'string') : []),
+    ...(isRecord(discriminator) ? [discriminator.propertyName] : []),
+  ]
+}
+
+/**
+ * Whether a subschema of a flattened body reads none of the parameters `names`: it names none of
+ * them (`namedKeys`), and has no keyword that says something of a key it does not name, through
+ * its own subschemas and the components it refers to.
+ */
+function isParameterBlind(
+  openapi: OpenAPI,
+  schema: unknown,
+  names: readonly string[],
+  seen: readonly string[],
+): boolean {
+  if (!isRecord(schema)) return false
+  const keywords = Object.keys(schema)
+  if (!keywords.every((keyword) => SUBSCHEMA_KEYWORDS.has(keyword) || isAnnotation(keyword))) {
+    return false
+  }
+  const { $ref: ref, allOf, anyOf, oneOf } = schema
+  if (typeof ref === 'string') {
+    const target = ref.startsWith('#/components/schemas/')
+      ? openapi.components?.schemas?.[schemaRefToName(ref)]
+      : undefined
+    if (seen.includes(ref) || !isParameterBlind(openapi, target, names, [...seen, ref])) {
+      return false
+    }
+  }
+  const named = namedKeys(schema)
+  return (
+    names.every((name) => !named.includes(name)) &&
+    [allOf, anyOf, oneOf].every((members) => areParameterBlind(openapi, members, names, seen))
+  )
+}
+
+/** The schema of a JSON request body, and whether the Request Body Object requires it. */
+type RequestBodySchema = { readonly schema: Schema; readonly required: boolean }
+
+/** The input of a procedure, and whether a call may leave it out. */
+export type Input = { readonly schema: Schema; readonly optional: boolean }
+
+/** The path and query parameters of an operation as one object, before its body is merged in. */
+type ParameterObject = {
+  readonly properties: { readonly [name: string]: Schema }
+  readonly required: readonly string[]
+}
+
+/**
+ * Whether an object body can be flattened next to the parameters `names` without changing what
+ * it accepts: it is no other type than an object (a nullable body cannot hold the parameters),
+ * each keyword a validator checks is one `FLATTENED_KEYWORDS` keeps, its discriminator reads no
+ * parameter, and each subschema it is composed with reads none of them.
+ */
+function canFlatten(openapi: OpenAPI, target: Schema, names: readonly string[]): boolean {
+  const { type, allOf, anyOf, oneOf, discriminator } = target
+  return (
+    (type === undefined || type === 'object') &&
+    !names.some((name) => name === discriminator?.propertyName) &&
+    Object.keys(target).every(
+      (keyword) => FLATTENED_KEYWORDS.has(keyword) || isAnnotation(keyword),
+    ) &&
+    [allOf, anyOf, oneOf].every((members) => areParameterBlind(openapi, members, names, []))
+  )
+}
+
+/**
+ * The parameters and an object body flattened into one object: the parameters, then the
+ * properties of the body, where a parameter wins a clashing key, with every other keyword of the
+ * body a validator checks kept as it is. `undefined` for a body that is no object with properties,
+ * that says something of the object the parameters beside its properties would change
+ * (`canFlatten`), or that is optional and would refuse a call without it.
+ */
+function flattenBody(
+  openapi: OpenAPI,
+  params: ParameterObject,
+  { schema: body, required }: RequestBodySchema,
+): Schema | undefined {
+  const target = dereference(openapi, body)
+  const names = [...Object.keys(params.properties), ...params.required]
+  if (target === undefined || !isRecord(target.properties) || !canFlatten(openapi, target, names)) {
+    return undefined
+  }
+  const isFree = (key: string) => !Object.hasOwn(params.properties, key)
+  // A call leaves an optional body out as a whole, so the input takes the parameters alone. A
+  // field the body requires would refuse that call once flattened, and so could a subschema it is
+  // composed with: such a body goes under `body`.
+  if (
+    !required &&
+    ((target.required ?? []).some(isFree) ||
+      ['allOf', 'anyOf', 'oneOf', 'discriminator'].some((keyword) =>
+        Object.hasOwn(target, keyword),
+      ))
+  ) {
+    return undefined
+  }
+  // What else the body says that a validator checks, as it says it: the annotations are left out.
+  const kept = Object.fromEntries(
+    Object.entries(target).filter(
+      ([keyword]) =>
+        !isAnnotation(keyword) && !['type', 'properties', 'required'].includes(keyword),
+    ),
+  )
+  return {
+    type: 'object',
+    properties: {
+      ...params.properties,
+      ...Object.fromEntries(Object.entries(target.properties).filter(([key]) => isFree(key))),
+    },
+    required: [...params.required, ...(target.required ?? []).filter(isFree)],
+    ...kept,
+  }
+}
+
+/**
+ * The parameters and the body as one object. An object body is flattened next to the parameters
+ * when that changes nothing it accepts (`flattenBody`); any other body is the `body` key, which a
+ * parameter then may not be: one of the two values would be lost. The `body` key is required only
+ * when the request body is.
+ */
+function mergeBody(
+  openapi: OpenAPI,
+  operation: string,
+  params: ParameterObject,
+  requestBody: RequestBodySchema,
+): Schema {
+  const flattened = flattenBody(openapi, params, requestBody)
+  if (flattened !== undefined) return flattened
+  const { schema: body, required } = requestBody
+  if (Object.hasOwn(params.properties, 'body') || params.required.includes('body')) {
+    throw new Error(
+      `${operation}: the parameter "body" and the request body would both be the key "body" of the input, where a body that is not flattened next to the parameters goes. Rename the parameter in the document.`,
+    )
+  }
+  return {
+    type: 'object',
+    properties: { ...params.properties, body },
+    required: required ? [...params.required, 'body'] : params.required,
+  }
+}
+
+/**
+ * The schema a path or query parameter is checked against: its own, or the schema of its
+ * `content` (a map of one media type) when that media type is JSON, as the value it describes
+ * is what a procedure takes. Any other media type describes a text the input of a procedure
+ * never holds, so a parameter given by one fails generation rather than go unchecked.
+ */
+function parameterSchema(operation: string, param: Parameter): Schema | undefined {
+  if (isRecord(param.schema)) return param.schema
+  const mediaTypes = Object.keys(param.content ?? {})
+  if (mediaTypes.length > 0 && !mediaTypes.some(isJsonMediaType)) {
+    throw new Error(
+      `${operation}: the ${param.in} parameter ${JSON.stringify(param.name)} is given by ${mediaTypes.map((mediaType) => JSON.stringify(mediaType)).join(', ')} content, which a procedure cannot take: its input is JSON. Give the parameter a schema, or JSON content.`,
+    )
+  }
+  return jsonSchema(param.content)
+}
+
+/**
+ * One input for a procedure: its path and query parameters, and its JSON body. An optional body
+ * that is all the input leaves it optional: a call may leave it out.
+ */
+export function makeInput(
+  openapi: OpenAPI,
+  operation: string,
+  parameters: readonly (Parameter | Reference)[],
+  requestBody: RequestBody | Reference | undefined,
+): Input | undefined {
+  // Each parameter's property and its required flag are read together, from one list.
+  const params = resolveParameters(openapi, operation, parameters).map((param) => ({
+    name: param.name,
+    schema: parameterSchema(operation, param),
+    required: param.in === 'path' || param.required === true,
+  }))
+  // The input holds each parameter under its name, so a path and a query parameter of one name
+  // would be one key, and one of the two values would be lost.
+  const clash = params.find((param) => params.find((other) => other.name === param.name) !== param)
+  if (clash !== undefined) {
+    throw new Error(
+      `${operation}: the path parameter and the query parameter ${JSON.stringify(clash.name)} would both be the key ${JSON.stringify(clash.name)} of the input, which holds every parameter under its name. Rename one of them in the document.`,
+    )
+  }
+  const properties = Object.fromEntries(
+    params.flatMap((p) => (p.schema === undefined ? [] : [[p.name, p.schema]])),
+  )
+  const required = params.filter((p) => p.required).map((p) => p.name)
+  const body = requestBody === undefined ? undefined : bodySchema(openapi, operation, requestBody)
+  if (Object.keys(properties).length === 0) {
+    return body === undefined ? undefined : { schema: body.schema, optional: !body.required }
+  }
+  if (body === undefined) {
+    return { schema: { type: 'object', properties, required }, optional: false }
+  }
+  return { schema: mergeBody(openapi, operation, { properties, required }, body), optional: false }
+}
+
+/**
+ * The schema of the first JSON media type of `content`, if it has one. A document can say
+ * `schema: null` for a media type without a schema, which the type does not show: that is no
+ * schema.
+ */
+export function jsonSchema(content: RequestBody['content']): Schema | undefined {
+  const media = Object.entries(content ?? {}).find(([type]) => isJsonMediaType(type))?.[1]
+  return media !== undefined && 'schema' in media && isRecord(media.schema)
+    ? media.schema
+    : undefined
+}
+
+/**
+ * Whether a media type holds a JSON document: `application/json` or a `+json` subtype
+ * (`application/problem+json`). A media type is compared as RFC 9110 says, by its type and
+ * subtype in any case, without its parameters: `application/JSON; charset=utf-8` is JSON, and
+ * `text/plain; profile=json` is not.
+ */
+function isJsonMediaType(mediaType: string): boolean {
+  const essence = mediaType
+    .replace(/;[\s\S]*$/u, '')
+    .trim()
+    .toLowerCase()
+  return /^[^/]+\/(?:[^/]+\+)?json$/u.test(essence)
+}

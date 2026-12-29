@@ -70,6 +70,12 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts/import */
+  postPostsImport: t.procedure
+    .input(type(CreatePostSchema).array().or('undefined'))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
   /** GET /posts/search */
   getPostsSearch: t.procedure
     .input(
@@ -100,30 +106,7 @@ export const postsRouter = t.router({
     }),
   /** PUT /posts/{postId} */
   putPostsPostId: t.procedure
-    .input(
-      type({
-        postId: 'number.integer >= 1',
-        title: type('string')
-          .narrow(
-            (data, ctx) =>
-              globalThis.Array.from(data).length >= 1 ||
-              ctx.reject({
-                code: 'minLength',
-                rule: 1,
-                actual: globalThis.String(globalThis.Array.from(data).length),
-              }),
-          )
-          .narrow(
-            (data, ctx) =>
-              globalThis.Array.from(data).length <= 200 ||
-              ctx.reject({
-                code: 'maxLength',
-                rule: 200,
-                actual: globalThis.String(globalThis.Array.from(data).length),
-              }),
-          ),
-      }),
-    )
+    .input(type({ postId: 'number.integer >= 1', 'body?': CreatePostSchema }))
     .output(PostSchema)
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })

@@ -21,8 +21,39 @@ describe('generated routers', () => {
       await expect(caller.posts.getPostsPostId({ postId: 0 })).rejects.toMatchObject({
         code: 'BAD_REQUEST',
       })
-      await expect(caller.posts.putPostsPostId({ postId: 1, title: 'a' })).rejects.toMatchObject({
+      await expect(
+        caller.posts.putPostsPostId({ postId: 1, body: { title: 'a' } }),
+      ).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' })
+    },
+  )
+
+  it.each(['zod', 'valibot', 'arktype', 'effect'])(
+    'put an optional body that requires a field under body, and leave it out, with %s',
+    async (schema) => {
+      const { appRouter } = await import(`./__generated__/${schema}/routes/index.ts`)
+      const caller = appRouter.createCaller({})
+      await expect(caller.posts.putPostsPostId({ postId: 1 })).rejects.toMatchObject({
         code: 'NOT_IMPLEMENTED',
+      })
+      await expect(caller.posts.putPostsPostId({ postId: 1, body: {} })).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      })
+    },
+  )
+
+  it.each(['zod', 'valibot', 'arktype', 'effect'])(
+    'leave out an optional body that is all the input, and check it when given, with %s',
+    async (schema) => {
+      const { appRouter } = await import(`./__generated__/${schema}/routes/index.ts`)
+      const caller = appRouter.createCaller({})
+      await expect(caller.posts.postPostsImport()).rejects.toMatchObject({
+        code: 'NOT_IMPLEMENTED',
+      })
+      await expect(caller.posts.postPostsImport([{ title: 'a' }])).rejects.toMatchObject({
+        code: 'NOT_IMPLEMENTED',
+      })
+      await expect(caller.posts.postPostsImport([{ title: '' }])).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
       })
     },
   )
@@ -122,8 +153,12 @@ describe('generated routers', () => {
       data: { code: 'BAD_REQUEST' },
     })
     await expect(
-      client.posts.putPostsPostId.mutate({ postId: 1, title: 'a' }),
+      client.posts.putPostsPostId.mutate({ postId: 1, body: { title: 'a' } }),
     ).rejects.toMatchObject({ data: { code: 'NOT_IMPLEMENTED' } })
+    // An input a call may leave out is sent as nothing at all.
+    await expect(client.posts.postPostsImport.mutate()).rejects.toMatchObject({
+      data: { code: 'NOT_IMPLEMENTED' },
+    })
     // An input that holds itself is sent as it is, less its undefined keys; zod drops the
     // key the schema does not know.
     const input: { limit: undefined; self?: object } = { limit: undefined }
@@ -132,6 +167,7 @@ describe('generated routers', () => {
       data: { code: 'NOT_IMPLEMENTED' },
     })
     expect(requests.map((request) => request.credentials)).toStrictEqual([
+      'include',
       'include',
       'include',
       'include',

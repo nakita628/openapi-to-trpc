@@ -65,6 +65,12 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts/import */
+  postPostsImport: t.procedure
+    .input(Schema.toStandardSchemaV1(Schema.UndefinedOr(Schema.Array(CreatePostSchema))))
+    .mutation(() => {
+      throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+    }),
   /** GET /posts/search */
   getPostsSearch: t.procedure
     .input(
@@ -91,7 +97,7 @@ export const postsRouter = t.router({
       Schema.toStandardSchemaV1(
         Schema.Struct({
           postId: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
-          title: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)),
+          body: Schema.optionalKey(CreatePostSchema),
         }),
       ),
     )
