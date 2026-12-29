@@ -392,6 +392,23 @@ postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:
   })
 
   it.each([
+    ['parentheses', '(', ')'],
+    ['satisfies', '', ' satisfies unknown'],
+  ])('keeps a hand-written procedure in %s that pairs with no operation', (_, open, close) => {
+    const existing = `export const postsRouter = t.router({
+  health: ${open}t.procedure.query(() => 'ok')${close},
+  /** DELETE /posts */
+  deletePosts: ${open}t.procedure.mutation(async () => null)${close},
+  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
+  postPosts: t.procedure.input(PostSchema).mutation(async () => null),
+})
+`
+    expect(mergeRouter(existing, generated, ['../components']).split('\n').slice(3)).toStrictEqual(
+      existing.split('\n'),
+    )
+  })
+
+  it.each([
     ['satisfies', ' satisfies unknown'],
     ['as', ' as AnyProcedure'],
     ['a non-null assertion', '!'],
