@@ -333,7 +333,7 @@ const petsRouter = (schema: string, requestBody: RequestBody) =>
 
 /**
  * The lines of the router of `POST <route>`, the operation given, with a `Pet` whose `id` is
- * read-only and `secret` write-only.
+ * read-only and `secret` write-only, and a read-only `Tag`.
  */
 const directedPetsLines = (route: string, operation: Operation) =>
   makeFiles(
@@ -352,6 +352,7 @@ const directedPetsLines = (route: string, operation: Operation) =>
               secret: { type: 'string', writeOnly: true },
             },
           },
+          Tag: { type: 'string', readOnly: true },
         },
       },
     },
@@ -384,6 +385,33 @@ describe('makeFiles read-only and write-only properties', () => {
       '/** POST /pets */',
       `postPets:t.procedure.input(PetRequestSchema).output(PetResponseSchema)${STUB}`,
     ])
+  })
+
+  it.each<[string, Schema, string]>([
+    ['inline', { type: 'string', readOnly: true }, 'z.string().meta({readOnly:true})'],
+    ['in a component it refers to', { $ref: '#/components/schemas/Tag' }, 'TagSchema'],
+  ])('keeps a required parameter whose schema is read-only required, %s', (_, schema, tag) => {
+    const parameters = [{ name: 'tag', in: 'path', required: true, schema }] as const
+    expect(directedPetsLines('/pets/{tag}', { parameters, responses: {} })?.at(-1)).toBe(
+      `postPetsTag:t.procedure.input(z.object({tag:${tag}}))${STUB}`,
+    )
+  })
+
+  it('keeps a required body whose schema is read-only required under body', () => {
+    const tag = { name: 'tag', in: 'path', required: true, schema: { type: 'string' } } as const
+    const requestBody = {
+      required: true,
+      content: {
+        'application/json': {
+          schema: { type: 'array', items: { type: 'string' }, readOnly: true },
+        },
+      },
+    } as const
+    expect(
+      directedPetsLines('/pets/{tag}', { parameters: [tag], requestBody, responses: {} })?.at(-1),
+    ).toBe(
+      `postPetsTag:t.procedure.input(z.object({tag:z.string(),body:z.array(z.string()).meta({readOnly:true})}))${STUB}`,
+    )
   })
 
   it('lets a request leave out a read-only property of a body flattened next to a parameter', () => {

@@ -1,5 +1,5 @@
 import { directionSchema, isRecord, resolveResponse, schemaRefToName } from 'oas-truth'
-import type { Components, Direction, OpenAPI, Operation, PathItem, Schema } from 'oas-truth'
+import type { Components, OpenAPI, Operation, PathItem, Schema } from 'oas-truth'
 
 import { HTTP_METHODS } from '../constants/index.js'
 import { capitalize, toKebabCase, uniqueNames, words } from '../utils/index.js'
@@ -93,16 +93,25 @@ function makeChain(
   schemas: Components['schemas'],
 ) {
   const library = LIBRARIES[context.library]
-  const expression = (schema: Schema, direction: Direction) =>
-    context.adapter.toExpression(directionSchema(schema, direction, schemas))
+  // The input is put together from the parameters and the body, so a key their objects require
+  // stays required in a request, whatever a `readOnly` in the schema of its value says.
+  const request = ({ schema, required }: Input): Schema => {
+    const directed = directionSchema(schema, 'request', schemas)
+    if (required.length === 0) return directed
+    const kept = (key: string) =>
+      required.includes(key) || directed.required?.includes(key) === true
+    return { ...directed, required: (schema.required ?? []).filter(kept) }
+  }
   // An input a call may leave out takes `undefined` too, before it is made a Standard Schema.
-  const inputValidator = ({ schema, optional }: Input) =>
-    library.standard(
-      optional ? library.optional(expression(schema, 'request')) : expression(schema, 'request'),
-    )
+  const inputValidator = (procedureInput: Input) => {
+    const expression = context.adapter.toExpression(request(procedureInput))
+    return library.standard(procedureInput.optional ? library.optional(expression) : expression)
+  }
+  const outputValidator = (schema: Schema) =>
+    library.standard(context.adapter.toExpression(directionSchema(schema, 'response', schemas)))
   return [
     input === undefined ? '' : `.input(${inputValidator(input)})`,
-    output === undefined ? '' : `.output(${library.standard(expression(output, 'response'))})`,
+    output === undefined ? '' : `.output(${outputValidator(output)})`,
     `.${method === 'get' ? 'query' : 'mutation'}(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`,
   ].join('')
 }
