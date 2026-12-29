@@ -51,8 +51,11 @@ type Procedure = {
   readonly comment: Edit | undefined
   /** The operation that comment names: `GET /users/{id}`. */
   readonly operation: string | undefined
-  /** Whether the procedure sits in a type-only wrapper (`….query(…) satisfies T`). */
-  readonly wrapped: boolean
+  /**
+   * Whether the procedure sits in a type-only wrapper (`….query(…) satisfies T`) and names no
+   * operation: the user's, kept when no generated procedure pairs with it.
+   */
+  readonly owned: boolean
 }
 
 /**
@@ -77,8 +80,8 @@ type Procedure = {
  *   `effect`): the generated imports, plus the names the file imports from it itself
  *   (`Effect`, `TRPCError`)
  * - A type-only wrapper around a procedure (`….query(…) satisfies T`) is kept, and the procedure
- *   inside it updated when it pairs with a generated one; a wrapped procedure that pairs with
- *   none is kept as it is
+ *   inside it updated when it pairs with a generated one; a wrapped procedure that names no
+ *   operation and pairs with none is kept as it is
  * - Everything else: kept. A file without the generated router gets the generated declarations it
  *   does not already have appended.
  *
@@ -283,10 +286,8 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
   const procedures = findProcedures(prev)
   const pairs = pairProcedures(procedures, generated, shared)
   const removed = new Set<ObjectExpression['properties'][number]>(
-    // A wrapped procedure is updated when it pairs, and kept when it does not, as it was before
-    // the merge looked inside a wrapper.
     procedures
-      .filter((procedure) => !procedure.wrapped && !pairs.has(procedure))
+      .filter((procedure) => !procedure.owned && !pairs.has(procedure))
       .map((procedure) => procedure.property),
   )
   // The names that stay as they are: every entry but a removed procedure, and but a kept one,
@@ -376,7 +377,7 @@ function pairProcedures(
   })
   const pairs = new Map([...known, ...named])
   const leaving = procedures.filter(
-    (procedure) => procedure.operation === undefined && !procedure.wrapped && !pairs.has(procedure),
+    (procedure) => procedure.operation === undefined && !pairs.has(procedure),
   )
   const unsure = named.find(
     ([procedure, update]) =>
@@ -441,8 +442,9 @@ function findProcedures(router: Router): readonly Procedure[] {
   return object.properties.flatMap((property) => {
     // A procedure wrapped in a type-only expression (`….query(…) satisfies T`) is the call inside:
     // the wrapper stays in the file.
-    const value = isPropertyAssignment(property) ? unwrap(property.value) : undefined
-    if (!isPropertyAssignment(property) || !isMethodCall(value)) return []
+    if (!isPropertyAssignment(property)) return []
+    const value = unwrap(property.value)
+    if (!isMethodCall(value)) return []
     const { callee } = value
     if (!['query', 'mutation', 'subscription'].includes(callee.property.name)) return []
     const from = triviaStart(router, property)
@@ -463,7 +465,7 @@ function findProcedures(router: Router): readonly Procedure[] {
             ? undefined
             : { start: comment.start, end: comment.end, text },
         operation: text === undefined ? undefined : OPERATION.exec(text)?.groups?.operation,
-        wrapped: value !== property.value,
+        owned: value !== property.value && text === undefined,
       },
     ]
   })

@@ -394,17 +394,36 @@ postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:
   it.each([
     ['parentheses', '(', ')'],
     ['satisfies', '', ' satisfies unknown'],
-  ])('keeps a hand-written procedure in %s that pairs with no operation', (_, open, close) => {
-    const existing = `export const postsRouter = t.router({
-  health: ${open}t.procedure.query(() => 'ok')${close},
-  /** DELETE /posts */
-  deletePosts: ${open}t.procedure.mutation(async () => null)${close},
+  ])(
+    'keeps a hand-written procedure in %s that names no operation, and removes one whose operation left',
+    (_, open, close) => {
+      const kept = `export const postsRouter = t.router({
+  health: ${open}t.procedure.query(() => 'ok')${close},`
+      const rest = `
   getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
   postPosts: t.procedure.input(PostSchema).mutation(async () => null),
 })
 `
-    expect(mergeRouter(existing, generated, ['../components']).split('\n').slice(3)).toStrictEqual(
-      existing.split('\n'),
+      const existing = `${kept}
+  /** DELETE /posts */
+  deletePosts: ${open}t.procedure.mutation(async () => null)${close},${rest}`
+      expect(
+        mergeRouter(existing, generated, ['../components']).split('\n').slice(3),
+      ).toStrictEqual(`${kept}${rest}`.split('\n'))
+    },
+  )
+
+  it('fails when a wrapped procedure without a comment is about to go beside its renumbered name', () => {
+    const existing = `export const usersRouter = t.router({
+  getUsers: t.procedure.query(() => 'A'),
+  getUsers2: t.procedure.query(() => 'B') satisfies unknown,
+})
+`
+    const next = `${head}export const usersRouter=t.router({
+/** GET /users/{id} */
+getUsers:t.procedure.output(z.string()).${stub}})`
+    expect(refusal(existing, next, [])).toBe(
+      'refused: the procedure getUsers does not say which operation it implements, and getUsers is a name that more than one operation has been given: they are numbered in document order (getUsers, getUsers2), so after a change to the document the name alone may belong to another operation, and its resolver would be given to that one. Write the operation above the procedure, and above every procedure numbered with it, as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again. In the document as it is now, getUsers is GET /users/{id}.',
     )
   })
 
