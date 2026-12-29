@@ -45,7 +45,7 @@ function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBod
       `${operation}: the request body cannot be resolved (${body.error}). A request body is a Request Body Object, or a $ref to one in the same document.`,
     )
   }
-  const schema = requestBodySchema(operation, body.value.content)
+  const schema = requestBodySchema(openapi, operation, body.value.content)
   return schema === undefined ? undefined : { schema, required: body.value.required === true }
 }
 
@@ -368,27 +368,61 @@ export function makeInput(
  * The schema the JSON media types of a request body's `content` declare, whatever their order:
  * the media types without a schema are left out, and the schemas of the rest must be the same.
  */
-function requestBodySchema(operation: string, content: RequestBody['content']): Schema | undefined {
+function requestBodySchema(
+  openapi: OpenAPI,
+  operation: string,
+  content: RequestBody['content'],
+): Schema | undefined {
   const schemas = Object.entries(content ?? {}).flatMap(([mediaType, media]) => {
     const schema = isJsonMediaType(mediaType) ? mediaSchema(media) : undefined
     return schema === undefined ? [] : [[mediaType, schema] as const]
   })
   const [first, ...rest] = schemas
-  const other = rest.find(([, schema]) => !isDeepStrictEqual(schema, first?.[1]))
+  const target = first === undefined ? undefined : followReference(openapi, first[1])
+  const other = rest.find(
+    ([, schema]) => !isDeepStrictEqual(followReference(openapi, schema), target),
+  )
   if (first !== undefined && other !== undefined) {
     throw new Error(
-      `${operation}: the request body has different schemas for ${JSON.stringify(first[0])} and ${JSON.stringify(other[0])}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.`,
+      `${operation}: the request body has different schemas for ${JSON.stringify(first[0])} and ${JSON.stringify(other[0])}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body identical schemas, or keep one of them.`,
     )
   }
   return first?.[1]
 }
 
 /**
- * The schema of a media type, if it has one. A document can say `schema: null` for a media type
- * without a schema, which the type does not show: that is no schema.
+ * What a schema stands for in `openapi`: itself, or what its `$ref` names inside the document,
+ * followed through further references. swagger-parser's `bundle` writes an object a document uses
+ * twice at the first place it meets it, and points the second use at that place
+ * (`#/paths/~1items/post/requestBody/content/application~1json/schema`), so two media types that
+ * share a schema file are told apart only by this. A reference that names nothing, or leads back
+ * to itself, is left as it is.
  */
-function mediaSchema(media: NonNullable<RequestBody['content']>[string]): Schema | undefined {
-  return 'schema' in media && isRecord(media.schema) ? media.schema : undefined
+function followReference(openapi: OpenAPI, schema: unknown): unknown {
+  const seen = new Set<string>()
+  let current = schema
+  while (isRecord(current) && typeof current.$ref === 'string' && !seen.has(current.$ref)) {
+    const ref = current.$ref
+    seen.add(ref)
+    if (!ref.startsWith('#/')) return current
+    const target = ref
+      .slice(2)
+      .split('/')
+      .map((token) => decodeURIComponent(token).replaceAll('~1', '/').replaceAll('~0', '~'))
+      .reduce<unknown>((value, token) => (isRecord(value) ? value[token] : undefined), openapi)
+    if (target === undefined) return current
+    current = target
+  }
+  return current
+}
+
+/**
+ * The schema of a media type, if it has one. A document can say `schema: null` for a media type
+ * without a schema, or leave the media type itself empty (`null`), which the type does not show:
+ * that is no schema.
+ */
+function mediaSchema(media: unknown): Schema | undefined {
+  return isRecord(media) && isRecord(media.schema) ? media.schema : undefined
 }
 
 /** The schema of the first JSON media type of `content`, if it has one. */

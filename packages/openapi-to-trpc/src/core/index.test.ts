@@ -305,8 +305,32 @@ describe('makeFiles JSON media types of a request body', () => {
     ],
   ])('fails on JSON media types with different schemas, %s', (_, content, first, second) => {
     expect(itemsBodyFailure(content)).toBe(
-      `POST /items: the request body has different schemas for ${JSON.stringify(first)} and ${JSON.stringify(second)}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.`,
+      `POST /items: the request body has different schemas for ${JSON.stringify(first)} and ${JSON.stringify(second)}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body identical schemas, or keep one of them.`,
     )
+  })
+
+  it('takes a JSON media type whose schema is a $ref to the schema of another, as bundle writes one', () => {
+    expect(
+      itemsBodyProcedure({
+        'application/json': { schema: { type: 'string', minLength: 1 } },
+        'application/merge-patch+json': {
+          // The type of oas-truth takes a $ref to components.schemas only; bundle writes this one.
+          schema: {
+            $ref: '#/paths/~1items/post/requestBody/content/application~1json/schema' as never,
+          },
+        },
+      }),
+    ).toBe(`postItems:t.procedure.input(z.string().min(1))${stub}`)
+  })
+
+  it('takes an empty JSON media type after another for one without a schema', () => {
+    expect(
+      itemsBodyProcedure({
+        'application/json': { schema: { type: 'string' } },
+        // An empty value in YAML; the type of oas-truth cannot say it.
+        'application/merge-patch+json': null as never,
+      }),
+    ).toBe(`postItems:t.procedure.input(z.string())${stub}`)
   })
 
   it('leaves out a media type that is not JSON', () => {
