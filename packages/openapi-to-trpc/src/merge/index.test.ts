@@ -432,6 +432,54 @@ export const postsRouter = t.router({
 `)
   })
 
+  it('keeps a procedure of a file written before the comments, whose operation left the document', () => {
+    const existing = `export const postsRouter = t.router({
+  getPosts: t.procedure.output(OldSchema).query(async () => []),
+  deletePosts: t.procedure.mutation(async () => null),
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
+  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
+  deletePosts: t.procedure.mutation(async () => null),
+  postPosts: t.procedure.input(PostSchema).mutation(async () => null),
+})
+`)
+  })
+
+  it('updates a subscription the user made of a generated procedure, by its comment', () => {
+    const existing = `export const postsRouter = t.router({
+  /** GET /posts */
+  getPosts: t.procedure.output(OldSchema).subscription(async function* () {}),
+})
+`
+    const next = generated.replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+    expect(mergeRouter(existing, next, ['../components']).split('\n').slice(3, 6)).toStrictEqual([
+      'export const postsRouter = t.router({',
+      '  /** GET /posts */',
+      '  getPosts: t.procedure.output(z.array(PostSchema)).subscription(async function* () {}),',
+    ])
+  })
+
+  it('fails when an entry of the user has the name a renamed procedure takes', () => {
+    const existing = `export const usersRouter = t.router({
+  getUsers: t.procedure.query(() => 'old list'),
+  /** GET /users/{id} */
+  getUsers2: t.procedure.output(z.string()).query(() => 'by id'),
+})
+`
+    const next = `${head}export const usersRouter=t.router({
+/** GET /users/{id} */
+getUsers:t.procedure.output(z.string()).${stub}})`
+    expect(refusal(existing, next, [])).toBe(
+      'refused: the router already has an entry getUsers that names no operation, which is kept as yours, and the procedure of an operation (GET /users/{id}) is now named getUsers too: a router cannot hold two entries of one name. Rename or remove that entry, or write the operation it implements above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
+    )
+  })
+
   it('keeps a procedure whose resolver is not called by name', () => {
     const existing = `export const postsRouter = t.router({
   getPosts: (t.procedure.output(OldSchema).query(async () => [])),

@@ -67,9 +67,9 @@ type Procedure = {
  *   is given the comment
  * - Procedures only in the generated router: added with the `NOT_IMPLEMENTED` stub
  * - Procedures only in the existing router: removed when the comment above names an operation
- *   (the operation left the document). A procedure without that comment, a subscription (the
- *   generator writes none) and any other entry of the router object (a nested router, a spread)
- *   are the user's, and kept
+ *   (the operation left the document). A procedure without that comment (a hand-written query or
+ *   subscription) and any other entry of the router object (a nested router, a spread) are the
+ *   user's, and kept; one whose name a procedure takes now fails the merge
  * - Imports of a generated component module (`components`): replaced by the generated imports, so
  *   a schema that left the document does not stay behind as an import of a name the module no
  *   longer exports
@@ -286,18 +286,7 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
       .filter((procedure) => procedure.operation !== undefined && !pairs.has(procedure))
       .map((procedure) => procedure.property),
   )
-  // The names that stay as they are: every entry but a removed procedure, and but a kept one,
-  // which has the name of its generated procedure from here on.
-  const kept = new Set<ObjectExpression['properties'][number]>(
-    Array.from(pairs.keys(), (procedure) => procedure.property),
-  )
-  const names = new Set(
-    prev.object.properties.flatMap((property) =>
-      isPropertyAssignment(property) && !removed.has(property) && !kept.has(property)
-        ? [nameOf(prev.source, property)]
-        : [],
-    ),
-  )
+  const names = keptNames(prev, removed, pairs)
   const taken = new Set(pairs.values())
   const added = generated
     .filter((procedure) => !taken.has(procedure) && !names.has(procedure.name))
@@ -328,6 +317,37 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
       ? [{ start: close, end: close, text: `${lead}${added.join(',\n')}` }]
       : []),
   ]
+}
+
+/**
+ * The names that stay as they are: every entry of the router but a removed procedure, and but a
+ * kept one, which has the name of its generated procedure from here on. A kept entry of the user
+ * that has the name a procedure takes now fails the merge: the object would hold two properties
+ * of one name.
+ */
+function keptNames(
+  prev: Router,
+  removed: ReadonlySet<ObjectExpression['properties'][number]>,
+  pairs: ReadonlyMap<Procedure, Procedure>,
+): ReadonlySet<string> {
+  const kept = new Set<ObjectExpression['properties'][number]>(
+    Array.from(pairs.keys(), (procedure) => procedure.property),
+  )
+  const names = new Set(
+    prev.object.properties.flatMap((property) =>
+      isPropertyAssignment(property) && !removed.has(property) && !kept.has(property)
+        ? [nameOf(prev.source, property)]
+        : [],
+    ),
+  )
+  const clash = [...pairs.values()].find((update) => names.has(update.name))
+  if (clash !== undefined) {
+    const operation = clash.operation === undefined ? '' : ` (${clash.operation})`
+    throw new Error(
+      `the router already has an entry ${clash.name} that names no operation, which is kept as yours, and the procedure of an operation${operation} is now named ${clash.name} too: a router cannot hold two entries of one name. Rename or remove that entry, or write the operation it implements above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.`,
+    )
+  }
+  return names
 }
 
 /**
@@ -432,14 +452,13 @@ function updateContract(prev: Procedure, next: Procedure): readonly Edit[] {
     : [...replaced, { start: prev.resolverStart, end: prev.resolverStart, text: missing }]
 }
 
-/** Each `name: <procedure>….query(resolver)` or `.mutation(resolver)` property of a router object. */
+/** Each `name: <procedure>….query(resolver)` property of a router object. */
 function findProcedures(router: Router): readonly Procedure[] {
   const { source, object } = router
   return object.properties.flatMap((property) => {
     if (!isPropertyAssignment(property) || !isMethodCall(property.value)) return []
     const { callee } = property.value
-    // The generator writes no subscription, so one is always the user's.
-    if (!['query', 'mutation'].includes(callee.property.name)) return []
+    if (!['query', 'mutation', 'subscription'].includes(callee.property.name)) return []
     const from = triviaStart(router, property)
     // The comment nearest the procedure, among those above it that name an operation.
     const comment = source.comments.findLast(
