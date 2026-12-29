@@ -46,7 +46,7 @@
     "@effect/platform-node": "^4.2.1",
     "effect": "^4.2.1",
     "oas-truth": "^0.28.0",
-    "oxc-parser": "^0.162.0",
+    "oxc-parser": "^0.164.0",
     "oxfmt": "^0.82.0"
   },
   "devDependencies": {
