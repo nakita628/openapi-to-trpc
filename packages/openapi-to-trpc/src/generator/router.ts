@@ -4,7 +4,7 @@ import type { Components, OpenAPI, Operation, PathItem, Schema } from 'oas-truth
 import { HTTP_METHODS } from '../constants/index.js'
 import { capitalize, toKebabCase, uniqueNames, words } from '../utils/index.js'
 import type { Context } from './components.js'
-import { jsonSchema, makeInput } from './input.js'
+import { contentSchema, makeInput, mediaSchema } from './input.js'
 import type { Input } from './input.js'
 import { LIBRARIES } from './library.js'
 
@@ -272,8 +272,10 @@ export type RouterOutputs=inferRouterOutputs<typeof appRouter>`
 }
 
 /**
- * The output of a procedure: the schema of the first `2xx` JSON response, each response's
- * `$ref` followed to the Response Object it names. A reference that cannot be followed fails
+ * The output of a procedure: the schema of the first `2xx` response whose JSON media types
+ * declare one, each response's `$ref` followed to the Response Object it names. The JSON media
+ * types of a response are read as those of a request body: in any order, a schemaless one adding
+ * nothing, and different schemas failing generation. A reference that cannot be followed fails
  * generation: read as no output, the merge would remove the `.output()` of the procedure.
  */
 function makeOutput(openapi: OpenAPI, operation: string, responses: Operation['responses']) {
@@ -286,7 +288,11 @@ function makeOutput(openapi: OpenAPI, operation: string, responses: Operation['r
           `${operation}: the ${status} response cannot be resolved (${resolved.error}). A response is a Response Object, or a $ref to one in the same document.`,
         )
       }
-      return jsonSchema(resolved.value.content)
+      return contentSchema(openapi, operation, resolved.value.content, {
+        name: `the ${status} response`,
+        checks: 'output',
+        read: mediaSchema,
+      })
     })
     .find((schema) => schema !== undefined)
 }

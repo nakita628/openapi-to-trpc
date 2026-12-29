@@ -45,7 +45,11 @@ function bodySchema(openapi: OpenAPI, operation: string, requestBody: RequestBod
       `${operation}: the request body cannot be resolved (${body.error}). A request body is a Request Body Object, or a $ref to one in the same document.`,
     )
   }
-  const schema = requestBodySchema(openapi, operation, body.value.content)
+  const schema = contentSchema(openapi, operation, body.value.content, {
+    name: 'the request body',
+    checks: 'input',
+    read: bodyMediaSchema,
+  })
   return schema === undefined ? undefined : { schema, required: body.value.required === true }
 }
 
@@ -321,7 +325,10 @@ function parameterSchema(operation: string, param: Parameter): Schema | undefine
       `${operation}: the ${param.in} parameter ${JSON.stringify(param.name)} is given by ${mediaTypes.map((mediaType) => JSON.stringify(mediaType)).join(', ')} content, which a procedure cannot take: its input is JSON. Give the parameter a schema, or JSON content.`,
     )
   }
-  return jsonSchema(param.content)
+  // The schema of the first JSON media type of the content, if it has one.
+  return mediaSchema(
+    Object.entries(param.content ?? {}).find(([type]) => isJsonMediaType(type))?.[1],
+  )
 }
 
 /**
@@ -365,17 +372,25 @@ export function makeInput(
 }
 
 /**
- * The schema the JSON media types of a request body's `content` declare, whatever their order:
- * the media types without a schema are left out, and the schemas of the rest must be the same.
+ * The schema the JSON media types of `content` declare, whatever their order: the media types
+ * without a schema are left out, and the schemas of the rest must be the same, because a
+ * procedure checks its input, or its output, with one validator. `subject.read` takes the schema
+ * off a media type, and `subject.name` names the content in the message a conflict fails with
+ * (`the request body`, `the 200 response`).
  */
-function requestBodySchema(
+export function contentSchema(
   openapi: OpenAPI,
   operation: string,
   content: RequestBody['content'],
+  subject: {
+    readonly name: string
+    readonly checks: 'input' | 'output'
+    readonly read: (media: unknown) => Schema | undefined
+  },
 ): Schema | undefined {
   const schemas = Object.entries(content ?? {}).flatMap(([mediaType, media]) => {
     const schema = isJsonMediaType(mediaType)
-      ? bodyMediaSchema(followMediaType(openapi, media))
+      ? subject.read(followMediaType(openapi, media))
       : undefined
     return schema === undefined ? [] : [[mediaType, schema] as const]
   })
@@ -386,7 +401,7 @@ function requestBodySchema(
   )
   if (first !== undefined && other !== undefined) {
     throw new Error(
-      `${operation}: the request body has different schemas for ${JSON.stringify(first[0])} and ${JSON.stringify(other[0])}, which one input cannot take: a procedure checks its input with one validator. Give the JSON media types of the request body the same schema, or keep one of them.`,
+      `${operation}: ${subject.name} has different schemas for ${JSON.stringify(first[0])} and ${JSON.stringify(other[0])}, which one ${subject.checks} cannot take: a procedure checks its ${subject.checks} with one validator. Give the JSON media types of ${subject.name} the same schema, or keep one of them.`,
     )
   }
   return first?.[1]
@@ -540,14 +555,8 @@ function bodyMediaSchema(media: unknown): Schema | undefined {
  * without a schema, or leave the media type itself empty (`null`), which the type does not show:
  * that is no schema.
  */
-function mediaSchema(media: unknown): Schema | undefined {
+export function mediaSchema(media: unknown): Schema | undefined {
   return isRecord(media) && isRecord(media.schema) ? media.schema : undefined
-}
-
-/** The schema of the first JSON media type of `content`, if it has one. */
-export function jsonSchema(content: RequestBody['content']): Schema | undefined {
-  const media = Object.entries(content ?? {}).find(([type]) => isJsonMediaType(type))?.[1]
-  return media === undefined ? undefined : mediaSchema(media)
 }
 
 /**
