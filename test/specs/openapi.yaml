@@ -293,6 +293,15 @@ components:
         name:
           type: string
           minLength: 1
+    # Keyed like the schema constant of User: its type is named apart from that constant, and a
+    # split layout imports UserSchema into its module.
+    UserSchema:
+      type: object
+      required:
+        - user
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
     Account:
       type: object
       required:

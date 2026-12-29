@@ -265,7 +265,9 @@ export default defineConfig({
   // configured. `exportTypes` adds the inferred types to the sections whose entries are
   // validators: schemas (on by default), parameters, headers and mediaTypes (OpenAPI 3.2). A
   // type is named after its key: `User` beside `UserSchema`, `LimitParams` beside
-  // `LimitParamsSchema`.
+  // `LimitParamsSchema`. A key that is the constant of another component takes `Type` after it
+  // (`UserSchemaType` beside `UserSchemaSchema`, when `User` is a component too), and a number
+  // after that when the name is taken as well.
   // A generated file imports another one relatively inside its package (under `pathAlias` when
   // it is set), and by that output's `package` from another package; a package is what the
   // nearest package.json delimits. An output another package imports must name its `package`.

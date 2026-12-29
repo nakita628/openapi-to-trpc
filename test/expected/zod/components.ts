@@ -21,6 +21,10 @@ export const CreatePostSchema = z.object({ title: z.string().min(1).max(200) })
 
 export type CreatePost = z.infer<typeof CreatePostSchema>
 
+export const UserSchemaSchema = z.object({ user: UserSchema })
+
+export type UserSchemaType = z.infer<typeof UserSchemaSchema>
+
 export const AccountSchema = z.object({
   id: z.int().min(1).meta({ readOnly: true }),
   email: z.string().min(1),

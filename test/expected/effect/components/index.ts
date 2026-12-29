@@ -40,6 +40,10 @@ export const CreatePostSchema = Schema.Struct({
 
 export type CreatePost = Schema.Schema.Type<typeof CreatePostSchema>
 
+export const UserSchemaSchema = Schema.Struct({ user: UserSchema })
+
+export type UserSchemaType = Schema.Schema.Type<typeof UserSchemaSchema>
+
 export const AccountSchema = Schema.Struct({
   id: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)).annotate({
     readOnly: true,

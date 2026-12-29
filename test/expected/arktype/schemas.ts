@@ -69,6 +69,10 @@ export const CreatePostSchema = type({
 
 export type CreatePost = typeof CreatePostSchema.infer
 
+export const UserSchemaSchema = type({ user: UserSchema })
+
+export type UserSchemaType = typeof UserSchemaSchema.infer
+
 export const AccountSchema = type({
   id: 'number.integer >= 1',
   email: type('string').narrow(
