@@ -74,6 +74,8 @@ type Procedure = {
  * - Imports of any other module the generator imports (a library: `@trpc/server`, `zod`,
  *   `effect`): the generated imports, plus the names the file imports from it itself
  *   (`Effect`, `TRPCError`)
+ * - A type-only wrapper around a procedure (`….query(…) satisfies T`) is kept, and the procedure
+ *   inside it updated
  * - Everything else: kept. A file without the generated router gets the generated declarations it
  *   does not already have appended.
  *
@@ -430,8 +432,11 @@ function updateContract(prev: Procedure, next: Procedure): readonly Edit[] {
 function findProcedures(router: Router): readonly Procedure[] {
   const { source, object } = router
   return object.properties.flatMap((property) => {
-    if (!isPropertyAssignment(property) || !isMethodCall(property.value)) return []
-    const { callee } = property.value
+    // A procedure wrapped in a type-only expression (`….query(…) satisfies T`) is the call inside:
+    // the wrapper stays in the file.
+    const value = isPropertyAssignment(property) ? unwrap(property.value) : undefined
+    if (!isPropertyAssignment(property) || !isMethodCall(value)) return []
+    const { callee } = value
     if (!['query', 'mutation', 'subscription'].includes(callee.property.name)) return []
     const from = triviaStart(router, property)
     // The comment nearest the procedure, among those above it that name an operation.
