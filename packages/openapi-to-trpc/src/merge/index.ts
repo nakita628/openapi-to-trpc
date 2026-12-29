@@ -286,9 +286,10 @@ function triviaStart(router: Router, property: ObjectExpression['properties'][nu
 function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>): readonly Edit[] {
   const generated = findProcedures(next)
   const procedures = findProcedures(prev)
-  const pairs = pairProcedures(procedures, generated, shared)
+  const isLegacy = !hasOperationComment(prev)
+  const pairs = pairProcedures(procedures, generated, shared, isLegacy)
   const removed = new Set<ObjectExpression['properties'][number]>(
-    leavingProcedures(procedures, pairs).map((procedure) => procedure.property),
+    leavingProcedures(procedures, pairs, isLegacy).map((procedure) => procedure.property),
   )
   const names = keptNames(prev, removed, pairs)
   const taken = new Set(pairs.values())
@@ -324,6 +325,18 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
 }
 
 /**
+ * Whether a comment inside the router object names an operation: a file written before 0.5.2 has
+ * none, and the generator writes one above every procedure it adds, whatever form the user gives
+ * the entries.
+ */
+function hasOperationComment({ source, object }: Router) {
+  return source.comments.some(
+    (span) =>
+      span.start > object.start && span.end < object.end && OPERATION.test(textOf(source, span)),
+  )
+}
+
+/**
  * The procedures of the file that go: those no generated procedure pairs with, when they are the
  * generator's. A procedure whose comment names an operation is; one without the comment is the
  * user's (a query or a subscription of their own), and stays. In a file where no procedure has
@@ -333,8 +346,8 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
 function leavingProcedures(
   procedures: readonly Procedure[],
   pairs: ReadonlyMap<Procedure, Procedure>,
+  isLegacy: boolean,
 ): readonly Procedure[] {
-  const isLegacy = procedures.every((procedure) => procedure.operation === undefined)
   return procedures.filter(
     (procedure) =>
       !pairs.has(procedure) && !procedure.owned && (procedure.operation !== undefined || isLegacy),
@@ -358,22 +371,19 @@ function keptNames(
   const entries = prev.object.properties.filter(
     (property) => isPropertyAssignment(property) && !removed.has(property) && !kept.has(property),
   )
+  // A key also counts by the name it gives the entry: `'getUsers'` is `getUsers`.
   const names = new Set(
-    entries.flatMap((property) =>
-      isPropertyAssignment(property) ? [nameOf(prev.source, property)] : [],
-    ),
+    entries.flatMap((property) => {
+      if (!isPropertyAssignment(property)) return []
+      const name = nameOf(prev.source, property)
+      return property.key.type === 'Literal' ? [name, String(property.key.value)] : [name]
+    }),
   )
-  // A key is compared by the name it gives the entry: `'getUsers'` is `getUsers`.
-  const keys = new Set(
-    entries.flatMap((property) =>
-      isPropertyAssignment(property) && property.key.type === 'Literal'
-        ? [String(property.key.value)]
-        : [],
-    ),
-  )
-  const clash = [...pairs.values()].find(
-    (update) => names.has(update.name) || keys.has(update.name),
-  )
+  // A computed key keeps its name (`updateOperation`), so it takes no other.
+  const clash = [...pairs]
+    .filter(([procedure]) => !procedure.property.computed)
+    .map(([, update]) => update)
+    .find((update) => names.has(update.name))
   if (clash !== undefined) {
     const operation = clash.operation === undefined ? '' : ` (${clash.operation})`
     throw new Error(
@@ -398,6 +408,7 @@ function pairProcedures(
   procedures: readonly Procedure[],
   generated: readonly Procedure[],
   shared: ReadonlySet<string>,
+  isLegacy: boolean,
 ): ReadonlyMap<Procedure, Procedure> {
   const operations = new Map(
     generated.flatMap((procedure) =>
@@ -425,8 +436,9 @@ function pairProcedures(
       : [[procedure, update] as const]
   })
   const pairs = new Map([...known, ...named])
+  // Only a file without comments loses a procedure without one: elsewhere it is the user's.
   const leaving = procedures.filter(
-    (procedure) => procedure.operation === undefined && !pairs.has(procedure),
+    (procedure) => isLegacy && procedure.operation === undefined && !pairs.has(procedure),
   )
   const unsure = named.find(
     ([procedure, update]) =>

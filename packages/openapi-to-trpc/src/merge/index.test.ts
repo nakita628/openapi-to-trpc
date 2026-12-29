@@ -480,6 +480,79 @@ export const postsRouter = t.router({
     )
   })
 
+  it('adds no procedure beside a quoted entry of the user that has its name', () => {
+    const existing = `export const postsRouter = t.router({
+  'getPosts': t.procedure.query(() => 'mine'),
+  /** POST /posts */
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*'?(?<key>\w+)'?:/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['getPosts', 'postPosts'])
+  })
+
+  it('keeps a computed key of a paired procedure beside an entry of the user', () => {
+    const existing = `export const postsRouter = t.router({
+  getPosts: t.procedure.query(() => 'mine'),
+  /** GET /posts */
+  [K]: t.procedure.query(() => 'generated'),
+})
+`
+    const next = generated.replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*(?<key>\[?\w+\]?):/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['getPosts', '[K]', 'postPosts'])
+  })
+
+  it('keeps a numbered procedure of the user beside one paired by name, in a file with comments', () => {
+    const existing = `export const postsRouter = t.router({
+  getPosts: t.procedure.query(() => 'list'),
+  getPosts2: t.procedure.query(() => 'mine'),
+  /** POST /posts */
+  postPosts: t.procedure.mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*(?<key>\w+):/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['getPosts', 'getPosts2', 'postPosts'])
+  })
+
+  it('keeps a procedure of the user beside a generated one given as a variable, on every run', () => {
+    const existing = `export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  /** GET /posts */
+  getPosts: getPostsProcedure,
+  /** POST /posts */
+  postPosts: postPostsProcedure,
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(
+      Array.from(
+        mergeRouter(existing, next, ['../components']).matchAll(/^\s*(?<key>\w+):/gmu),
+        (match) => match.groups?.key,
+      ),
+    ).toStrictEqual(['stats', 'getPosts', 'postPosts'])
+  })
+
   it('fails when an entry of the user has the name a renamed procedure takes', () => {
     const existing = `export const usersRouter = t.router({
   getUsers: t.procedure.query(() => 'old list'),
@@ -495,7 +568,7 @@ getUsers:t.procedure.output(z.string()).${stub}})`
     )
   })
 
-  it('updates a procedure in parentheses, and keeps one whose resolver is not called by name', () => {
+  it('updates a procedure in parentheses, and keeps one whose resolver is not called by name without adding a second of its name', () => {
     const existing = `export const postsRouter = t.router({
   getPosts: (t.procedure.output(OldSchema).query(async () => [])),
   'postPosts': t.procedure.input(OldSchema)['mutation'](async () => null),
@@ -508,7 +581,7 @@ import {PostSchema} from '../components'
 export const postsRouter = t.router({
   getPosts: (t.procedure.output(z.array(PostSchema)).query(async () => [])),
   'postPosts': t.procedure.input(OldSchema)['mutation'](async () => null),
-postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})
+})
 `)
   })
 
