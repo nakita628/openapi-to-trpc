@@ -470,6 +470,164 @@ describe('makeFiles JSON media types of a request body', () => {
   })
 })
 
+/** The last line of `GET /items`, whose responses are the ones given. */
+const itemsResponseProcedure = (responses: Operation['responses']) =>
+  makeFiles(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Items', version: '1' },
+      paths: { '/items': { get: { responses } } },
+    },
+    config({}),
+  )
+    .find((file) => file.path.endsWith('routes/items.ts'))
+    ?.code.split('\n')
+    .at(-1)
+
+/** The error `GET /items` fails generation with, for the responses given. */
+function itemsResponseFailure(responses: Operation['responses']) {
+  try {
+    return itemsResponseProcedure(responses)
+  } catch (error) {
+    return error instanceof Error ? error.message : error
+  }
+}
+
+describe('makeFiles JSON media types of a response', () => {
+  const stub = ".query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})"
+  // A document can give a media type no schema; the type of oas-truth cannot.
+  const schemaless = {} as never
+
+  it.each<[string, Content]>([
+    [
+      'before',
+      {
+        'application/json': schemaless,
+        'application/vnd.example+json': { schema: { type: 'integer' } },
+      },
+    ],
+    [
+      'after',
+      {
+        'application/vnd.example+json': { schema: { type: 'integer' } },
+        'application/json': schemaless,
+      },
+    ],
+  ])('checks the schema of one JSON media type with a schemaless one %s it', (_, content) => {
+    expect(itemsResponseProcedure({ '200': { description: 'OK', content } })).toBe(
+      `getItems:t.procedure.output(z.int())${stub}`,
+    )
+  })
+
+  it('takes the schema two JSON media types share, whatever the order of its keys', () => {
+    expect(
+      itemsResponseProcedure({
+        '200': {
+          description: 'OK',
+          content: {
+            'application/json': { schema: { type: 'integer', minimum: 1 } },
+            'application/vnd.example+json': { schema: { minimum: 1, type: 'integer' } },
+          },
+        },
+      }),
+    ).toBe(`getItems:t.procedure.output(z.int().min(1))${stub}`)
+  })
+
+  it.each<[string, Content, string, string]>([
+    [
+      'as written',
+      {
+        'application/json': { schema: { type: 'string' } },
+        'application/vnd.example+json': { schema: { type: 'integer' } },
+      },
+      'application/json',
+      'application/vnd.example+json',
+    ],
+    [
+      'swapped',
+      {
+        'application/vnd.example+json': { schema: { type: 'integer' } },
+        'application/json': { schema: { type: 'string' } },
+      },
+      'application/vnd.example+json',
+      'application/json',
+    ],
+  ])('fails on JSON media types with different schemas, %s', (_, content, first, second) => {
+    expect(itemsResponseFailure({ '200': { description: 'OK', content } })).toBe(
+      `GET /items: the 200 response has different schemas for ${JSON.stringify(first)} and ${JSON.stringify(second)}, which one output cannot take: a procedure checks its output with one validator. Give the JSON media types of the 200 response the same schema, or keep one of them.`,
+    )
+  })
+
+  it('reads no further 2xx response once one gives a schema, even one whose media types conflict', () => {
+    expect(
+      itemsResponseProcedure({
+        '200': {
+          description: 'OK',
+          content: { 'application/json': { schema: { type: 'string' } } },
+        },
+        '206': {
+          description: 'Partial',
+          content: {
+            'application/json': { schema: { type: 'string' } },
+            'application/vnd.example+json': { schema: { type: 'integer' } },
+          },
+        },
+      }),
+    ).toBe(`getItems:t.procedure.output(z.string())${stub}`)
+  })
+
+  it.each<[string, Content, string]>([
+    ['false', { 'application/json': { schema: false as never } }, 'z.never()'],
+    ['{ not: {} }', { 'application/json': { schema: { not: {} } } }, 'z.never()'],
+    ['true', { 'application/json': { schema: true as never } }, 'z.any()'],
+    ['{}', { 'application/json': { schema: {} } }, 'z.any()'],
+  ])('checks the output against a schema of %s', (_, content, output) => {
+    expect(itemsResponseProcedure({ '200': { description: 'OK', content } })).toBe(
+      `getItems:t.procedure.output(${output})${stub}`,
+    )
+  })
+
+  it('stops at a 200 response whose schema is false rather than read the 201 response', () => {
+    expect(
+      itemsResponseProcedure({
+        '200': { description: 'OK', content: { 'application/json': { schema: false as never } } },
+        '201': {
+          description: 'Created',
+          content: { 'application/json': { schema: { type: 'string' } } },
+        },
+      }),
+    ).toBe(`getItems:t.procedure.output(z.never())${stub}`)
+  })
+
+  it('fails on a boolean schema beside a JSON media type with another schema', () => {
+    expect(
+      itemsResponseFailure({
+        '200': {
+          description: 'OK',
+          content: {
+            'application/json': { schema: true as never },
+            'application/vnd.example+json': { schema: { type: 'integer' } },
+          },
+        },
+      }),
+    ).toBe(
+      'GET /items: the 200 response has different schemas for "application/json" and "application/vnd.example+json", which one output cannot take: a procedure checks its output with one validator. Give the JSON media types of the 200 response the same schema, or keep one of them.',
+    )
+  })
+
+  it('reads the next 2xx response when every JSON media type of the first has no schema', () => {
+    expect(
+      itemsResponseProcedure({
+        '200': { description: 'OK', content: { 'application/json': schemaless } },
+        '201': {
+          description: 'Created',
+          content: { 'application/json': { schema: { type: 'string' } } },
+        },
+      }),
+    ).toBe(`getItems:t.procedure.output(z.string())${stub}`)
+  })
+})
+
 /** The last line of `GET /items`, with the parameters and the components given. */
 const itemsProcedure = (
   parameters: NonNullable<Operation['parameters']>,
