@@ -763,7 +763,7 @@ export default defineConfig({
             'error',
             { max: 50, skipBlankLines: true, skipComments: true },
           ],
-          'max-lines': ['error', { max: 456, skipBlankLines: true, skipComments: true }],
+          'max-lines': ['error', { max: 450, skipBlankLines: true, skipComments: true }],
         },
       },
       {

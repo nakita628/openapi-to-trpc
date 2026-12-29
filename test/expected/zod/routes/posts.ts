@@ -48,6 +48,10 @@ export const postsRouter = t.router({
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
     }),
+  /** POST /posts/import */
+  postPostsImport: t.procedure.input(z.optional(z.array(CreatePostSchema))).mutation(() => {
+    throw new TRPCError({ code: 'NOT_IMPLEMENTED' })
+  }),
   /** GET /posts/search */
   getPostsSearch: t.procedure
     .input(
@@ -62,7 +66,7 @@ export const postsRouter = t.router({
     }),
   /** PUT /posts/{postId} */
   putPostsPostId: t.procedure
-    .input(z.object({ postId: z.int().min(1), title: z.string().min(1).max(200) }))
+    .input(z.object({ postId: z.int().min(1), body: CreatePostSchema.exactOptional() }))
     .output(PostSchema)
     .mutation(() => {
       throw new TRPCError({ code: 'NOT_IMPLEMENTED' })

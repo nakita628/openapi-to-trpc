@@ -32,6 +32,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Post'
+  /posts/import:
+    post:
+      summary: Import posts
+      requestBody:
+        # No required flag and no parameter: a call may leave out the whole input.
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/CreatePost'
+      responses:
+        '204':
+          description: No Content
   /posts/search:
     get:
       summary: Search posts
@@ -83,6 +97,8 @@ paths:
     put:
       summary: Update post
       requestBody:
+        # Optional, and its title is required: flattened, it would refuse a call without the
+        # body, so it goes under the optional body key.
         content:
           application/json:
             schema:
