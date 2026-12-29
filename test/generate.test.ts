@@ -124,6 +124,46 @@ describe('generated routers', () => {
   )
 
   it.each(['zod', 'valibot', 'arktype', 'effect'])(
+    'let a request leave out a read-only property and a response a write-only one with %s',
+    async (schema) => {
+      const { appRouter } = await import(`./__generated__/${schema}/routes/index.ts`)
+      const caller = appRouter.createCaller({})
+      const account = { email: 'a@example.com', password: 'secret12' }
+      // The resolver answers the account without its password, which only a request carries.
+      await expect(caller.accounts.postAccounts(account)).resolves.toStrictEqual({
+        id: 1,
+        email: 'a@example.com',
+      })
+      // A read-only property that is sent is still checked, and the other required ones stay so.
+      await expect(caller.accounts.postAccounts({ ...account, id: 0 })).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      })
+      await expect(caller.accounts.postAccounts({ email: 'a@example.com' })).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      })
+    },
+  )
+
+  it.each(['zod', 'valibot', 'arktype', 'effect'])(
+    'check a parameter whose schema is a boolean with %s',
+    async (schema) => {
+      const { appRouter } = await import(`./__generated__/${schema}/routes/index.ts`)
+      const caller = appRouter.createCaller({})
+      // true takes any value, and the resolver is handed it as it was sent.
+      await expect(
+        caller.accounts.getAccountsLookup({ include: { any: ['value'] } }),
+      ).resolves.toStrictEqual({ include: { any: ['value'] } })
+      await expect(caller.accounts.getAccountsLookup({})).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      })
+      // false takes no value, so the optional legacy may only be left out.
+      await expect(
+        caller.accounts.getAccountsLookup({ include: 1, legacy: 1 }),
+      ).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    },
+  )
+
+  it.each(['zod', 'valibot', 'arktype', 'effect'])(
     'load recursive schemas with %s',
     async (schema) => {
       const { appRouter } = await import(`./__generated__/recursive/${schema}/routes/index.ts`)
@@ -217,7 +257,7 @@ describe('generated routers', () => {
     const code = fs.readFileSync(path.join(OUT, 'recursive/effect/components.ts'), 'utf8')
     expect(
       Array.from(code.matchAll(/Schema\.Codec<(?<type>[^>]+)>/gu), (match) => match.groups?.type),
-    ).toStrictEqual(['CommentType, unknown', 'CategoryType, unknown', 'CategoryRefType, unknown'])
+    ).toStrictEqual(['Comment, unknown', 'Category, unknown', 'CategoryRef, unknown'])
   })
 
   it('type-check with tsc', () => {

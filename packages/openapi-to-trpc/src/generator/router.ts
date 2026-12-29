@@ -1,5 +1,5 @@
-import { isRecord, resolveResponse, schemaRefToName } from 'oas-truth'
-import type { OpenAPI, Operation, PathItem, Schema } from 'oas-truth'
+import { directionSchema, isRecord, resolveResponse, schemaRefToName } from 'oas-truth'
+import type { Components, OpenAPI, Operation, PathItem, Schema } from 'oas-truth'
 
 import { HTTP_METHODS } from '../constants/index.js'
 import { capitalize, toKebabCase, uniqueNames, words } from '../utils/index.js'
@@ -66,7 +66,7 @@ export function makeProcedures(
             router: makeRouterName(path),
             name: `${method}${words(path).map(capitalize).join('')}`,
             operation: label,
-            chain: makeChain(context, method, input, output),
+            chain: makeChain(context, method, { input, output }, openapi.components?.schemas),
           },
         ]
       })
@@ -82,23 +82,36 @@ export function makeProcedures(
 /**
  * What follows `t.procedure`: the validators of the input and the output, and the resolver, a
  * query for GET and a mutation for every other method, as the stub that is yet to be written.
+ * The input is checked as a request reads its schema and the output as a response does
+ * (`directionSchema`): a required `readOnly` property may be left out of the input, and a
+ * required `writeOnly` one out of the output. `schemas` are those of the document.
  */
 function makeChain(
   context: Context,
   method: (typeof HTTP_METHODS)[number],
-  input: Input | undefined,
-  output: Schema | undefined,
+  { input, output }: { readonly input: Input | undefined; readonly output: Schema | undefined },
+  schemas: Components['schemas'],
 ) {
   const library = LIBRARIES[context.library]
-  const validator = (schema: Schema) => library.standard(context.adapter.toExpression(schema))
+  // The input is put together from the parameters and the body, so a key their objects require
+  // stays required in a request, whatever a `readOnly` in the schema of its value says.
+  const request = ({ schema, required }: Input): Schema => {
+    const directed = directionSchema(schema, 'request', schemas)
+    if (required.length === 0) return directed
+    const kept = (key: string) =>
+      required.includes(key) || directed.required?.includes(key) === true
+    return { ...directed, required: (schema.required ?? []).filter(kept) }
+  }
   // An input a call may leave out takes `undefined` too, before it is made a Standard Schema.
-  const inputValidator = ({ schema, optional }: Input) =>
-    optional
-      ? library.standard(library.optional(context.adapter.toExpression(schema)))
-      : validator(schema)
+  const inputValidator = (procedureInput: Input) => {
+    const expression = context.adapter.toExpression(request(procedureInput))
+    return library.standard(procedureInput.optional ? library.optional(expression) : expression)
+  }
+  const outputValidator = (schema: Schema) =>
+    library.standard(context.adapter.toExpression(directionSchema(schema, 'response', schemas)))
   return [
     input === undefined ? '' : `.input(${inputValidator(input)})`,
-    output === undefined ? '' : `.output(${validator(output)})`,
+    output === undefined ? '' : `.output(${outputValidator(output)})`,
     `.${method === 'get' ? 'query' : 'mutation'}(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`,
   ].join('')
 }

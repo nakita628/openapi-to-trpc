@@ -185,8 +185,16 @@ function isParameterBlind(
 /** The schema of a JSON request body, and whether the Request Body Object requires it. */
 type RequestBodySchema = { readonly schema: Schema; readonly required: boolean }
 
-/** The input of a procedure, and whether a call may leave it out. */
-export type Input = { readonly schema: Schema; readonly optional: boolean }
+/**
+ * The input of a procedure, whether a call may leave it out, and the keys of it the Parameter
+ * and Request Body Objects require: their own flags say so, so a request requires them whatever
+ * the schemas of their values say (`readOnly`).
+ */
+export type Input = {
+  readonly schema: Schema
+  readonly optional: boolean
+  readonly required: readonly string[]
+}
 
 /** The path and query parameters of an operation as one object, before its body is merged in. */
 type ParameterObject = {
@@ -271,19 +279,22 @@ function mergeBody(
   operation: string,
   params: ParameterObject,
   requestBody: RequestBodySchema,
-): Schema {
+): Input {
   const flattened = flattenBody(openapi, params, requestBody)
-  if (flattened !== undefined) return flattened
+  if (flattened !== undefined) {
+    return { schema: flattened, optional: false, required: params.required }
+  }
   const { schema: body, required } = requestBody
   if (Object.hasOwn(params.properties, 'body') || params.required.includes('body')) {
     throw new Error(
       `${operation}: the parameter "body" and the request body would both be the key "body" of the input, where a body that is not flattened next to the parameters goes. Rename the parameter in the document.`,
     )
   }
+  const keys = required ? [...params.required, 'body'] : params.required
   return {
-    type: 'object',
-    properties: { ...params.properties, body },
-    required: required ? [...params.required, 'body'] : params.required,
+    schema: { type: 'object', properties: { ...params.properties, body }, required: keys },
+    optional: false,
+    required: keys,
   }
 }
 
@@ -291,9 +302,13 @@ function mergeBody(
  * The schema a path or query parameter is checked against: its own, or the schema of its
  * `content` (a map of one media type) when that media type is JSON, as the value it describes
  * is what a procedure takes. Any other media type describes a text the input of a procedure
- * never holds, so a parameter given by one fails generation rather than go unchecked.
+ * never holds, so a parameter given by one fails generation rather than go unchecked. A schema
+ * that is a boolean (OpenAPI 3.1) is written as the object that says the same, which a property
+ * of the input object can be: `true` takes any value, as `{}` does, and `false` none, as
+ * `{ not: {} }` does.
  */
 function parameterSchema(operation: string, param: Parameter): Schema | undefined {
+  if (typeof param.schema === 'boolean') return param.schema ? {} : { not: {} }
   if (isRecord(param.schema)) return param.schema
   const mediaTypes = Object.keys(param.content ?? {})
   if (mediaTypes.length > 0 && !mediaTypes.some(isJsonMediaType)) {
@@ -334,12 +349,14 @@ export function makeInput(
   const required = params.filter((p) => p.required).map((p) => p.name)
   const body = requestBody === undefined ? undefined : bodySchema(openapi, operation, requestBody)
   if (Object.keys(properties).length === 0) {
-    return body === undefined ? undefined : { schema: body.schema, optional: !body.required }
+    return body === undefined
+      ? undefined
+      : { schema: body.schema, optional: !body.required, required: [] }
   }
   if (body === undefined) {
-    return { schema: { type: 'object', properties, required }, optional: false }
+    return { schema: { type: 'object', properties, required }, optional: false, required }
   }
-  return { schema: mergeBody(openapi, operation, { properties, required }, body), optional: false }
+  return mergeBody(openapi, operation, { properties, required }, body)
 }
 
 /**

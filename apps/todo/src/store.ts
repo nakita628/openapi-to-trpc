@@ -1,7 +1,7 @@
-import type { TodoSchema } from './components'
+import type { Todo } from './components'
 
 /** The todos, kept in memory for as long as the server runs. A real app reads a database here. */
-const todos = new Map<number, TodoSchema>()
+const todos = new Map<number, Todo>()
 let lastId = 0
 
 export function listTodos(done: boolean | undefined) {

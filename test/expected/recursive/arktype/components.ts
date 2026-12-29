@@ -4,7 +4,7 @@ export const CommentSchema = scope({
   CommentSchema: { body: 'string', 'replies?': 'CommentSchema[]' },
 }).export().CommentSchema
 
-export type CommentSchema = typeof CommentSchema.infer
+export type Comment = typeof CommentSchema.infer
 
 export const CategorySchema = scope({
   CommentSchema: CommentSchema,
@@ -30,7 +30,7 @@ export const CategorySchema = scope({
   ],
 }).export().CategorySchema
 
-export type CategorySchema = typeof CategorySchema.infer
+export type Category = typeof CategorySchema.infer
 
 export const CategoryRefSchema = scope({
   CommentSchema: CommentSchema,
@@ -56,4 +56,4 @@ export const CategoryRefSchema = scope({
   ],
 }).export().CategoryRefSchema
 
-export type CategoryRefSchema = typeof CategoryRefSchema.infer
+export type CategoryRef = typeof CategoryRefSchema.infer

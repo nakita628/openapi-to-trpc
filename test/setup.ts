@@ -68,6 +68,18 @@ export const postsRouter = t.router({
 })
 `
 
+// A router file with resolvers of its own too: one answers an account without its write-only
+// password, which only a request carries, and one answers the input it is given.
+const ACCOUNTS = `import { initTRPC } from '@trpc/server'
+
+const t = initTRPC.create()
+
+export const accountsRouter = t.router({
+  postAccounts: t.procedure.mutation(({ input }) => ({ id: 1, email: input.email })),
+  getAccountsLookup: t.procedure.query(({ input }) => input),
+})
+`
+
 /**
  * Generates one layout; a failure rejects with the config or generator error. `routers` are the
  * router files that are there before the run, by file name.
@@ -136,7 +148,10 @@ export default async function setup() {
   await Promise.all([
     ...Object.entries(LAYOUTS).map(async ([schema, { components, client }]) => {
       const root = path.join(OUT, schema)
-      await generate('openapi.yaml', schema, root, components, client, { 'posts.ts': POSTS })
+      await generate('openapi.yaml', schema, root, components, client, {
+        'posts.ts': POSTS,
+        'accounts.ts': ACCOUNTS,
+      })
       const environment = ENVIRONMENT[schema]
       if (environment !== undefined) {
         fs.writeFileSync(path.join(root, environment[0]), environment[1])

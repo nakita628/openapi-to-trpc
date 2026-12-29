@@ -11,4 +11,4 @@ export const LimitParamsSchema = v.pipe(
   v.maxValue(100),
 )
 
-export type LimitParamsSchema = v.InferOutput<typeof LimitParamsSchema>
+export type LimitParams = v.InferOutput<typeof LimitParamsSchema>

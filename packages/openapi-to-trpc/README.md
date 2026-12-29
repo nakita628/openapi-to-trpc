@@ -95,7 +95,7 @@ import * as z from 'zod'
 
 export const UserSchema = z.object({ id: z.uuid(), name: z.string() })
 
-export type UserSchema = z.infer<typeof UserSchema>
+export type User = z.infer<typeof UserSchema>
 ```
 
 ```ts
@@ -149,6 +149,8 @@ A new router whose filename is taken, by another router (`/userAPIKeys` and `/us
 - The input merges path and query parameters with the JSON request body, each parameter under its own name. A parameter given by `content` instead of a schema is read from its JSON media type; one given by another media type fails generation with a message that names it. Header and cookie parameters are left to your tRPC context.
 - An object body is flattened next to the parameters, with its `required`, `additionalProperties`, `unevaluatedProperties`, `allOf`, `anyOf`, `oneOf` and `discriminator` as they are, and a parameter wins a property of the same name. A body that the parameters beside its properties would change goes under `body` instead, as any other body does: a nullable body, one with a keyword such as `minProperties` or `not`, one whose discriminator reads a parameter, or one composed with a subschema that names a parameter or says something of the keys it does not name (`additionalProperties`). The `body` key is optional unless the request body says `required: true`, as OpenAPI makes a request body optional by default.
 - An optional request body is flattened only when the input still takes a call that leaves the body out. One that requires a field that is not a parameter, or that has an `allOf`, `anyOf`, `oneOf` or `discriminator`, goes under the optional `body` key. An optional body that is the whole input makes the input optional, so a call may leave it out: `z.optional(…)`, `v.optional(…)`, `….or('undefined')` in arktype, `Schema.UndefinedOr(…)` in Effect Schema.
+- A parameter whose schema is a boolean (OpenAPI 3.1) is kept: `schema: true` takes any value, and `schema: false` none, so an optional one may only be left out.
+- The input is checked as a request reads its schemas, and the output as a response does: a required `readOnly` property may be left out of the input, and a required `writeOnly` one out of the output. A property that is sent is still checked. A component schema with such a property is declared for each direction too, beside its own declaration (`UserRequestSchema`, `UserResponseSchema`), and the procedures check against those.
 - Two parameters the input would hold under one key fail generation with a message that names them, so rename one in the document: a path and a query parameter of one name, or a parameter named `body` beside a body under `body`.
 - The output is the first `2xx` JSON response.
 - A media type is JSON when it is `application/json` or a `+json` subtype, compared in any case and without its parameters: `application/JSON` and `application/problem+json; charset=utf-8` are JSON, `text/plain; profile=json` is not.
@@ -261,7 +263,9 @@ export default defineConfig({
   // an index.ts barrel with `split: true`, its index.ts without. Schemas default to
   // components/index.ts next to the router directory; the other sections are only written when
   // configured. `exportTypes` adds the inferred types to the sections whose entries are
-  // validators: schemas (on by default), parameters, headers and mediaTypes (OpenAPI 3.2).
+  // validators: schemas (on by default), parameters, headers and mediaTypes (OpenAPI 3.2). A
+  // type is named after its key: `User` beside `UserSchema`, `LimitParams` beside
+  // `LimitParamsSchema`.
   // A generated file imports another one relatively inside its package (under `pathAlias` when
   // it is set), and by that output's `package` from another package; a package is what the
   // nearest package.json delimits. An output another package imports must name its `package`.
