@@ -204,6 +204,7 @@ const take = 10
 
 export const postsRouter = t.router({
   getPosts: t.procedure.output(OldSchema).query(async () => db.posts.findMany({ take })),
+  /** DELETE /posts */
   deletePosts: t.procedure.mutation(async () => db.posts.deleteMany()),
 })
 `
@@ -358,7 +359,8 @@ postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:
   it('removes a procedure that left the document with its comments, and not the comma in one', () => {
     const existing = `export const postsRouter = t.router({
   getPosts: t.procedure.output(OldSchema).query(async () => []),
-  // Gone, with this comment
+  // Gone, with these comments
+  /** DELETE /posts */
   deletePosts: t.procedure.mutation(async () => null) /* a comma, in a comment */ ,
   postPosts: t.procedure.input(OldSchema).mutation(async () => null), // kept, as is
 })
@@ -370,6 +372,62 @@ import {PostSchema} from '../components'
 export const postsRouter = t.router({
   getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
   postPosts: t.procedure.input(PostSchema).mutation(async () => null), // kept, as is
+})
+`)
+  })
+
+  it('keeps the procedures of the user, a query and a subscription without an operation, on every run', () => {
+    const existing = `export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  live: t.procedure.subscription(async function* () {
+    yield 1
+  }),
+  /** GET /posts */
+  getPosts: t.procedure.output(OldSchema).query(async () => []),
+  /** POST /posts */
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+    const merged = `import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  live: t.procedure.subscription(async function* () {
+    yield 1
+  }),
+  /** GET /posts */
+  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
+  /** POST /posts */
+  postPosts: t.procedure.input(PostSchema).mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    const once = mergeRouter(existing, next, ['../components'])
+    expect(once).toBe(merged)
+    const twice = mergeRouter(once, next, ['../components'])
+    expect(twice.replaceAll(/\n{2,}/gu, '\n')).toBe(merged)
+  })
+
+  it('removes a procedure whose operation left the document, beside a kept one of the user', () => {
+    const existing = `export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  /** DELETE /posts */
+  deletePosts: t.procedure.mutation(async () => null),
+  getPosts: t.procedure.output(OldSchema).query(async () => []),
+  postPosts: t.procedure.input(OldSchema).mutation(async () => null),
+})
+`
+    expect(mergeRouter(existing, generated, ['../components']))
+      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
+  stats: t.procedure.query(() => 'user-stats'),
+  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
+  postPosts: t.procedure.input(PostSchema).mutation(async () => null),
 })
 `)
   })

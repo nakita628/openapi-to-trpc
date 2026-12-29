@@ -66,8 +66,10 @@ type Procedure = {
  *   no operation of the document, or that has none, is the generated one of the same name, and
  *   is given the comment
  * - Procedures only in the generated router: added with the `NOT_IMPLEMENTED` stub
- * - Procedures only in the existing router: removed (the operation left the document); any other
- *   entry of the router object (a nested router, a spread) is kept
+ * - Procedures only in the existing router: removed when the comment above names an operation
+ *   (the operation left the document). A procedure without that comment, a subscription (the
+ *   generator writes none) and any other entry of the router object (a nested router, a spread)
+ *   are the user's, and kept
  * - Imports of a generated component module (`components`): replaced by the generated imports, so
  *   a schema that left the document does not stay behind as an import of a name the module no
  *   longer exports
@@ -277,8 +279,12 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
   const generated = findProcedures(next)
   const procedures = findProcedures(prev)
   const pairs = pairProcedures(procedures, generated, shared)
+  // Only a procedure whose comment names an operation is the generator's: one without it that
+  // no generated procedure takes is the user's, and stays.
   const removed = new Set<ObjectExpression['properties'][number]>(
-    procedures.filter((procedure) => !pairs.has(procedure)).map((procedure) => procedure.property),
+    procedures
+      .filter((procedure) => procedure.operation !== undefined && !pairs.has(procedure))
+      .map((procedure) => procedure.property),
   )
   // The names that stay as they are: every entry but a removed procedure, and but a kept one,
   // which has the name of its generated procedure from here on.
@@ -426,13 +432,14 @@ function updateContract(prev: Procedure, next: Procedure): readonly Edit[] {
     : [...replaced, { start: prev.resolverStart, end: prev.resolverStart, text: missing }]
 }
 
-/** Each `name: <procedure>….query(resolver)` property of a router object. */
+/** Each `name: <procedure>….query(resolver)` or `.mutation(resolver)` property of a router object. */
 function findProcedures(router: Router): readonly Procedure[] {
   const { source, object } = router
   return object.properties.flatMap((property) => {
     if (!isPropertyAssignment(property) || !isMethodCall(property.value)) return []
     const { callee } = property.value
-    if (!['query', 'mutation', 'subscription'].includes(callee.property.name)) return []
+    // The generator writes no subscription, so one is always the user's.
+    if (!['query', 'mutation'].includes(callee.property.name)) return []
     const from = triviaStart(router, property)
     // The comment nearest the procedure, among those above it that name an operation.
     const comment = source.comments.findLast(
