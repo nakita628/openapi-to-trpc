@@ -261,7 +261,7 @@ function appendMissing(prev: Source, next: Source): Edit {
 }
 
 /** The name of a property as its source spells it: `getPosts`, `'get-posts'`, `[key]`. */
-function nameOf(source: Source, property: ObjectProperty) {
+function nameOf(source: Source, property: Pick<ObjectProperty, 'key' | 'computed'>) {
   const key = textOf(source, property.key)
   return property.computed ? `[${key}]` : key
 }
@@ -287,7 +287,7 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
   const generated = findProcedures(next)
   const procedures = findProcedures(prev)
   const isLegacy = !hasOperationComment(prev)
-  const pairs = pairProcedures(procedures, generated, shared, isLegacy)
+  const pairs = pairProcedures(procedures, generated, shared)
   const removed = new Set<ObjectExpression['properties'][number]>(
     leavingProcedures(procedures, pairs, isLegacy).map((procedure) => procedure.property),
   )
@@ -325,33 +325,42 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
 }
 
 /**
- * Whether a comment inside the router object names an operation: a file written before 0.5.2 has
- * none, and the generator writes one above every procedure it adds, whatever form the user gives
- * the entries.
+ * Whether a comment above an entry of the router names an operation: a file written before 0.5.2
+ * has none, and the generator writes one above every procedure it adds, whatever form the user
+ * gives the entries.
  */
-function hasOperationComment({ source, object }: Router) {
-  return source.comments.some(
-    (span) =>
-      span.start > object.start && span.end < object.end && OPERATION.test(textOf(source, span)),
-  )
+function hasOperationComment(router: Router) {
+  const { source, object } = router
+  return object.properties.some((property) => {
+    const from = triviaStart(router, property)
+    return source.comments.some(
+      (span) =>
+        span.start >= from && span.end <= property.start && OPERATION.test(textOf(source, span)),
+    )
+  })
 }
 
 /**
- * The procedures of the file that go: those no generated procedure pairs with, when they are the
- * generator's. A procedure whose comment names an operation is; one without the comment is the
- * user's (a query or a subscription of their own), and stays. In a file where no procedure has
- * the comment (written before 0.5.2) the comment tells nothing, and a procedure that pairs with
- * none goes, as it did before. A wrapped procedure without the comment is always the user's.
+ * The procedures of the file that go: those no generated procedure pairs with and whose comment
+ * names an operation. One without the comment is the user's (a query or a subscription of their
+ * own), and stays. In a router where no entry has the comment (written before 0.5.2) the comment
+ * tells nothing, so an unpaired procedure without one fails the merge rather than be removed or
+ * kept on a guess. A wrapped procedure without the comment is always the user's.
  */
 function leavingProcedures(
   procedures: readonly Procedure[],
   pairs: ReadonlyMap<Procedure, Procedure>,
   isLegacy: boolean,
 ): readonly Procedure[] {
-  return procedures.filter(
-    (procedure) =>
-      !pairs.has(procedure) && !procedure.owned && (procedure.operation !== undefined || isLegacy),
-  )
+  const unpaired = procedures.filter((procedure) => !pairs.has(procedure) && !procedure.owned)
+  const unsure = unpaired.filter((procedure) => procedure.operation === undefined)
+  if (isLegacy && unsure.length > 0) {
+    const names = unsure.map((procedure) => procedure.name).join(', ')
+    throw new Error(
+      `the router has no comment that names an operation (a file written before 0.5.2, or one whose comments were rewritten), so ${names}, which no operation of the document takes, cannot be told apart from a procedure whose operation left the document. Delete the ones whose operation is gone, or write the operation above each generated procedure as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them, on one line), then run again: a procedure without the comment is kept as yours once the router has them.`,
+    )
+  }
+  return unpaired.filter((procedure) => procedure.operation !== undefined)
 }
 
 /**
@@ -368,13 +377,14 @@ function keptNames(
   const kept = new Set<ObjectExpression['properties'][number]>(
     Array.from(pairs.keys(), (procedure) => procedure.property),
   )
+  // Every property counts, a shorthand (`{ getUsers }`) and a method (`getUsers() {}`) too.
   const entries = prev.object.properties.filter(
-    (property) => isPropertyAssignment(property) && !removed.has(property) && !kept.has(property),
+    (property) => property.type === 'Property' && !removed.has(property) && !kept.has(property),
   )
   // A key also counts by the name it gives the entry: `'getUsers'` is `getUsers`.
   const names = new Set(
     entries.flatMap((property) => {
-      if (!isPropertyAssignment(property)) return []
+      if (property.type !== 'Property') return []
       const name = nameOf(prev.source, property)
       return property.key.type === 'Literal' ? [name, String(property.key.value)] : [name]
     }),
@@ -408,7 +418,6 @@ function pairProcedures(
   procedures: readonly Procedure[],
   generated: readonly Procedure[],
   shared: ReadonlySet<string>,
-  isLegacy: boolean,
 ): ReadonlyMap<Procedure, Procedure> {
   const operations = new Map(
     generated.flatMap((procedure) =>
@@ -436,9 +445,8 @@ function pairProcedures(
       : [[procedure, update] as const]
   })
   const pairs = new Map([...known, ...named])
-  // Only a file without comments loses a procedure without one: elsewhere it is the user's.
   const leaving = procedures.filter(
-    (procedure) => isLegacy && procedure.operation === undefined && !pairs.has(procedure),
+    (procedure) => procedure.operation === undefined && !pairs.has(procedure),
   )
   const unsure = named.find(
     ([procedure, update]) =>

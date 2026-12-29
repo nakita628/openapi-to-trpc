@@ -432,22 +432,19 @@ export const postsRouter = t.router({
 `)
   })
 
-  it('removes a procedure of a file written before the comments, whose operation left the document', () => {
+  it.each([
+    ['written before the comments', '', 'deletePosts'],
+    ['whose comments a formatter rewrote', '  /**\n   * GET /posts\n   */\n', 'deletePosts'],
+  ])('fails rather than guess on an unpaired procedure of a router %s', (_, comment, names) => {
     const existing = `export const postsRouter = t.router({
-  getPosts: t.procedure.output(OldSchema).query(async () => []),
+${comment}  getPosts: t.procedure.output(OldSchema).query(async () => []),
   deletePosts: t.procedure.mutation(async () => null),
   postPosts: t.procedure.input(OldSchema).mutation(async () => null),
 })
 `
-    expect(mergeRouter(existing, generated, ['../components']))
-      .toBe(`import {initTRPC,TRPCError} from '@trpc/server'
-import * as z from 'zod'
-import {PostSchema} from '../components'
-export const postsRouter = t.router({
-  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
-  postPosts: t.procedure.input(PostSchema).mutation(async () => null),
-})
-`)
+    expect(refusal(existing, generated, [])).toBe(
+      `refused: the router has no comment that names an operation (a file written before 0.5.2, or one whose comments were rewritten), so ${names}, which no operation of the document takes, cannot be told apart from a procedure whose operation left the document. Delete the ones whose operation is gone, or write the operation above each generated procedure as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them, on one line), then run again: a procedure without the comment is kept as yours once the router has them.`,
+    )
   })
 
   it('updates a subscription the user made of a generated procedure, by its comment', () => {
@@ -514,8 +511,9 @@ export const postsRouter = t.router({
     ).toStrictEqual(['getPosts', '[K]', 'postPosts'])
   })
 
-  it('keeps a numbered procedure of the user beside one paired by name, in a file with comments', () => {
+  it('keeps a numbered procedure of the user beside one paired by its comment', () => {
     const existing = `export const postsRouter = t.router({
+  /** GET /posts */
   getPosts: t.procedure.query(() => 'list'),
   getPosts2: t.procedure.query(() => 'mine'),
   /** POST /posts */
@@ -551,6 +549,40 @@ export const postsRouter = t.router({
         (match) => match.groups?.key,
       ),
     ).toStrictEqual(['stats', 'getPosts', 'postPosts'])
+  })
+
+  it('fails when a procedure without a comment pairs by name beside a numbered one, in a file with comments', () => {
+    const existing = `export const postsRouter = t.router({
+  getPosts: t.procedure.query(() => 'list'),
+  getPosts2: t.procedure.query(() => 'other'),
+  /** POST /posts */
+  postPosts: t.procedure.mutation(async () => null),
+})
+`
+    const next = generated
+      .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+      .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+    expect(refusal(existing, next, [])).toBe(
+      'refused: the procedure getPosts does not say which operation it implements, and getPosts is a name that more than one operation has been given: they are numbered in document order (getPosts, getPosts2), so after a change to the document the name alone may belong to another operation, and its resolver would be given to that one. Write the operation above the procedure, and above every procedure numbered with it, as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again. In the document as it is now, getPosts is GET /posts.',
+    )
+  })
+
+  it.each([
+    ['a shorthand', 'getUsers,'],
+    ['a method', "getUsers() {\n    return 'mine'\n  },"],
+  ])('fails when %s entry of the user has the name a renamed procedure takes', (_, entry) => {
+    const existing = `export const usersRouter = t.router({
+  ${entry}
+  /** GET /users/{id} */
+  getUsers2: t.procedure.output(z.string()).query(() => 'by id'),
+})
+`
+    const next = `${head}export const usersRouter=t.router({
+/** GET /users/{id} */
+getUsers:t.procedure.output(z.string()).${stub}})`
+    expect(refusal(existing, next, [])).toBe(
+      'refused: the router already has an entry getUsers that names no operation, which is kept as yours, and the procedure of an operation (GET /users/{id}) is now named getUsers too: a router cannot hold two entries of one name. Rename or remove that entry, or write the operation it implements above it as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again.',
+    )
   })
 
   it('fails when an entry of the user has the name a renamed procedure takes', () => {
