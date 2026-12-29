@@ -1,6 +1,6 @@
 {
   "name": "openapi-to-trpc",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "OpenAPI/TypeSpec to tRPC code generator",
   "keywords": [
     "codegen",
