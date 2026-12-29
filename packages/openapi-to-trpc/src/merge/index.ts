@@ -51,6 +51,11 @@ type Procedure = {
   readonly comment: Edit | undefined
   /** The operation that comment names: `GET /users/{id}`. */
   readonly operation: string | undefined
+  /**
+   * Whether the procedure sits in a type-only wrapper (`….query(…) satisfies T`) and names no
+   * operation: the user's, kept when no generated procedure pairs with it.
+   */
+  readonly owned: boolean
 }
 
 /**
@@ -74,6 +79,9 @@ type Procedure = {
  * - Imports of any other module the generator imports (a library: `@trpc/server`, `zod`,
  *   `effect`): the generated imports, plus the names the file imports from it itself
  *   (`Effect`, `TRPCError`)
+ * - A type-only wrapper around a procedure (`….query(…) satisfies T`) is kept, and the procedure
+ *   inside it updated when it pairs with a generated one; a wrapped procedure that names no
+ *   operation and pairs with none is kept as it is
  * - Everything else: kept. A file without the generated router gets the generated declarations it
  *   does not already have appended.
  *
@@ -278,7 +286,9 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
   const procedures = findProcedures(prev)
   const pairs = pairProcedures(procedures, generated, shared)
   const removed = new Set<ObjectExpression['properties'][number]>(
-    procedures.filter((procedure) => !pairs.has(procedure)).map((procedure) => procedure.property),
+    procedures
+      .filter((procedure) => !procedure.owned && !pairs.has(procedure))
+      .map((procedure) => procedure.property),
   )
   // The names that stay as they are: every entry but a removed procedure, and but a kept one,
   // which has the name of its generated procedure from here on.
@@ -430,8 +440,12 @@ function updateContract(prev: Procedure, next: Procedure): readonly Edit[] {
 function findProcedures(router: Router): readonly Procedure[] {
   const { source, object } = router
   return object.properties.flatMap((property) => {
-    if (!isPropertyAssignment(property) || !isMethodCall(property.value)) return []
-    const { callee } = property.value
+    // A procedure wrapped in a type-only expression (`….query(…) satisfies T`) is the call inside:
+    // the wrapper stays in the file.
+    if (!isPropertyAssignment(property)) return []
+    const value = unwrap(property.value)
+    if (!isMethodCall(value)) return []
+    const { callee } = value
     if (!['query', 'mutation', 'subscription'].includes(callee.property.name)) return []
     const from = triviaStart(router, property)
     // The comment nearest the procedure, among those above it that name an operation.
@@ -451,6 +465,7 @@ function findProcedures(router: Router): readonly Procedure[] {
             ? undefined
             : { start: comment.start, end: comment.end, text },
         operation: text === undefined ? undefined : OPERATION.exec(text)?.groups?.operation,
+        owned: value !== property.value && text === undefined,
       },
     ]
   })

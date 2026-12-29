@@ -374,7 +374,7 @@ export const postsRouter = t.router({
 `)
   })
 
-  it('keeps a procedure whose resolver is not called by name', () => {
+  it('updates a procedure in parentheses, and keeps one whose resolver is not called by name', () => {
     const existing = `export const postsRouter = t.router({
   getPosts: (t.procedure.output(OldSchema).query(async () => [])),
   'postPosts': t.procedure.input(OldSchema)['mutation'](async () => null),
@@ -385,11 +385,85 @@ export const postsRouter = t.router({
 import * as z from 'zod'
 import {PostSchema} from '../components'
 export const postsRouter = t.router({
-  getPosts: (t.procedure.output(OldSchema).query(async () => [])),
+  getPosts: (t.procedure.output(z.array(PostSchema)).query(async () => [])),
   'postPosts': t.procedure.input(OldSchema)['mutation'](async () => null),
 postPosts:t.procedure.input(PostSchema).mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})
 `)
   })
+
+  it.each([
+    ['parentheses', '(', ')'],
+    ['satisfies', '', ' satisfies unknown'],
+  ])(
+    'keeps a hand-written procedure in %s that names no operation, and removes one whose operation left',
+    (_, open, close) => {
+      const kept = `export const postsRouter = t.router({
+  health: ${open}t.procedure.query(() => 'ok')${close},`
+      const rest = `
+  getPosts: t.procedure.output(z.array(PostSchema)).query(async () => []),
+  postPosts: t.procedure.input(PostSchema).mutation(async () => null),
+})
+`
+      const existing = `${kept}
+  /** DELETE /posts */
+  deletePosts: ${open}t.procedure.mutation(async () => null)${close},${rest}`
+      expect(
+        mergeRouter(existing, generated, ['../components']).split('\n').slice(3),
+      ).toStrictEqual(`${kept}${rest}`.split('\n'))
+    },
+  )
+
+  it('fails when a wrapped procedure without a comment is about to go beside its renumbered name', () => {
+    const existing = `export const usersRouter = t.router({
+  getUsers: t.procedure.query(() => 'A'),
+  getUsers2: t.procedure.query(() => 'B') satisfies unknown,
+})
+`
+    const next = `${head}export const usersRouter=t.router({
+/** GET /users/{id} */
+getUsers:t.procedure.output(z.string()).${stub}})`
+    expect(refusal(existing, next, [])).toBe(
+      'refused: the procedure getUsers does not say which operation it implements, and getUsers is a name that more than one operation has been given: they are numbered in document order (getUsers, getUsers2), so after a change to the document the name alone may belong to another operation, and its resolver would be given to that one. Write the operation above the procedure, and above every procedure numbered with it, as the comment the generator writes (/** GET /users/{id} */: the method and the path as the document spells them), then run again. In the document as it is now, getUsers is GET /users/{id}.',
+    )
+  })
+
+  it.each([
+    ['satisfies', ' satisfies unknown'],
+    ['as', ' as AnyProcedure'],
+    ['a non-null assertion', '!'],
+  ])(
+    'updates a procedure wrapped in %s, twice, keeping the wrapper and the resolver',
+    (_, wrapper) => {
+      const existing = `export const postsRouter = t.router({
+  /** GET /posts */
+  getPosts: t.procedure.query(() => {
+    return 'custom'
+  })${wrapper},
+  /** POST /posts */
+  postPosts: t.procedure.mutation(async () => null)${wrapper},
+})
+`
+      const next = generated
+        .replace('getPosts:', '\n/** GET /posts */\ngetPosts:')
+        .replace('postPosts:', '\n/** POST /posts */\npostPosts:')
+      const merged = `import {initTRPC,TRPCError} from '@trpc/server'
+import * as z from 'zod'
+import {PostSchema} from '../components'
+export const postsRouter = t.router({
+  /** GET /posts */
+  getPosts: t.procedure.output(z.array(PostSchema)).query(() => {
+    return 'custom'
+  })${wrapper},
+  /** POST /posts */
+  postPosts: t.procedure.input(PostSchema).mutation(async () => null)${wrapper},
+})
+`
+      const once = mergeRouter(existing, next, ['../components'])
+      expect(once).toBe(merged)
+      const twice = mergeRouter(once, next, ['../components'])
+      expect(twice.replaceAll(/\n{2,}/gu, '\n')).toBe(merged)
+    },
+  )
 
   it('leaves a file that does not parse exactly as it is', () => {
     const existing = `import { OldSchema } from '../components'
