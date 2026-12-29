@@ -1,5 +1,5 @@
-import { isRecord, resolveResponse, schemaRefToName } from 'oas-truth'
-import type { OpenAPI, Operation, PathItem, Schema } from 'oas-truth'
+import { directionSchema, isRecord, resolveResponse, schemaRefToName } from 'oas-truth'
+import type { Components, Direction, OpenAPI, Operation, PathItem, Schema } from 'oas-truth'
 
 import { HTTP_METHODS } from '../constants/index.js'
 import { capitalize, toKebabCase, uniqueNames, words } from '../utils/index.js'
@@ -66,7 +66,7 @@ export function makeProcedures(
             router: makeRouterName(path),
             name: `${method}${words(path).map(capitalize).join('')}`,
             operation: label,
-            chain: makeChain(context, method, input, output),
+            chain: makeChain(context, method, { input, output }, openapi.components?.schemas),
           },
         ]
       })
@@ -82,23 +82,27 @@ export function makeProcedures(
 /**
  * What follows `t.procedure`: the validators of the input and the output, and the resolver, a
  * query for GET and a mutation for every other method, as the stub that is yet to be written.
+ * The input is checked as a request reads its schema and the output as a response does
+ * (`directionSchema`): a required `readOnly` property may be left out of the input, and a
+ * required `writeOnly` one out of the output. `schemas` are those of the document.
  */
 function makeChain(
   context: Context,
   method: (typeof HTTP_METHODS)[number],
-  input: Input | undefined,
-  output: Schema | undefined,
+  { input, output }: { readonly input: Input | undefined; readonly output: Schema | undefined },
+  schemas: Components['schemas'],
 ) {
   const library = LIBRARIES[context.library]
-  const validator = (schema: Schema) => library.standard(context.adapter.toExpression(schema))
+  const expression = (schema: Schema, direction: Direction) =>
+    context.adapter.toExpression(directionSchema(schema, direction, schemas))
   // An input a call may leave out takes `undefined` too, before it is made a Standard Schema.
   const inputValidator = ({ schema, optional }: Input) =>
-    optional
-      ? library.standard(library.optional(context.adapter.toExpression(schema)))
-      : validator(schema)
+    library.standard(
+      optional ? library.optional(expression(schema, 'request')) : expression(schema, 'request'),
+    )
   return [
     input === undefined ? '' : `.input(${inputValidator(input)})`,
-    output === undefined ? '' : `.output(${validator(output)})`,
+    output === undefined ? '' : `.output(${library.standard(expression(output, 'response'))})`,
     `.${method === 'get' ? 'query' : 'mutation'}(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})`,
   ].join('')
 }

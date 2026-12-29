@@ -291,9 +291,13 @@ function mergeBody(
  * The schema a path or query parameter is checked against: its own, or the schema of its
  * `content` (a map of one media type) when that media type is JSON, as the value it describes
  * is what a procedure takes. Any other media type describes a text the input of a procedure
- * never holds, so a parameter given by one fails generation rather than go unchecked.
+ * never holds, so a parameter given by one fails generation rather than go unchecked. A schema
+ * that is a boolean (OpenAPI 3.1) is written as the object that says the same, which a property
+ * of the input object can be: `true` takes any value, as `{}` does, and `false` none, as
+ * `{ not: {} }` does.
  */
 function parameterSchema(operation: string, param: Parameter): Schema | undefined {
+  if (typeof param.schema === 'boolean') return param.schema ? {} : { not: {} }
   if (isRecord(param.schema)) return param.schema
   const mediaTypes = Object.keys(param.content ?? {})
   if (mediaTypes.length > 0 && !mediaTypes.some(isJsonMediaType)) {

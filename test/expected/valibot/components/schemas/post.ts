@@ -19,4 +19,4 @@ export const PostSchema = v.object({
   ),
 })
 
-export type PostSchema = v.InferOutput<typeof PostSchema>
+export type Post = v.InferOutput<typeof PostSchema>

@@ -219,6 +219,38 @@ paths:
                     type: string
                 required:
                   - user
+  /accounts:
+    post:
+      summary: Create an account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Account'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+  /accounts/lookup:
+    get:
+      summary: Look up accounts
+      parameters:
+        # A boolean is a schema too (OpenAPI 3.1): true takes any value, and false none, so the
+        # optional legacy may only be left out.
+        - name: include
+          in: query
+          required: true
+          schema: true
+        - name: legacy
+          in: query
+          schema: false
+      responses:
+        '204':
+          description: No Content
 components:
   schemas:
     Post:
@@ -261,6 +293,26 @@ components:
         name:
           type: string
           minLength: 1
+    Account:
+      type: object
+      required:
+        - id
+        - email
+        - password
+      properties:
+        # Given by the server: a request may leave it out.
+        id:
+          type: integer
+          minimum: 1
+          readOnly: true
+        email:
+          type: string
+          minLength: 1
+        # Sent by the client alone: a response may leave it out.
+        password:
+          type: string
+          minLength: 8
+          writeOnly: true
     Error:
       type: object
       required:

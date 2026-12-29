@@ -10,4 +10,4 @@ export const UserSchema = v.object({
   name: v.pipe(v.string(), v.minCodePoints(1)),
 })
 
-export type UserSchema = v.InferOutput<typeof UserSchema>
+export type User = v.InferOutput<typeof UserSchema>

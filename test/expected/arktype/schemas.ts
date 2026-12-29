@@ -13,7 +13,7 @@ export const UserSchema = type({
   ),
 })
 
-export type UserSchema = typeof UserSchema.infer
+export type User = typeof UserSchema.infer
 
 export const PostSchema = type({
   id: 'number.integer >= 1',
@@ -43,7 +43,7 @@ export const PostSchema = type({
     .narrow((data) => data >= -9223372036854775808n && data <= 9223372036854775807n),
 })
 
-export type PostSchema = typeof PostSchema.infer
+export type Post = typeof PostSchema.infer
 
 export const CreatePostSchema = type({
   title: type('string')
@@ -67,8 +67,80 @@ export const CreatePostSchema = type({
     ),
 })
 
-export type CreatePostSchema = typeof CreatePostSchema.infer
+export type CreatePost = typeof CreatePostSchema.infer
+
+export const AccountSchema = type({
+  id: 'number.integer >= 1',
+  email: type('string').narrow(
+    (data, ctx) =>
+      globalThis.Array.from(data).length >= 1 ||
+      ctx.reject({
+        code: 'minLength',
+        rule: 1,
+        actual: globalThis.String(globalThis.Array.from(data).length),
+      }),
+  ),
+  password: type('string').narrow(
+    (data, ctx) =>
+      globalThis.Array.from(data).length >= 8 ||
+      ctx.reject({
+        code: 'minLength',
+        rule: 8,
+        actual: globalThis.String(globalThis.Array.from(data).length),
+      }),
+  ),
+})
+
+export type Account = typeof AccountSchema.infer
 
 export const ErrorSchema = type({ message: 'string' })
 
-export type ErrorSchema = typeof ErrorSchema.infer
+export type Error = typeof ErrorSchema.infer
+
+export const AccountRequestSchema = type({
+  'id?': 'number.integer >= 1',
+  email: type('string').narrow(
+    (data, ctx) =>
+      globalThis.Array.from(data).length >= 1 ||
+      ctx.reject({
+        code: 'minLength',
+        rule: 1,
+        actual: globalThis.String(globalThis.Array.from(data).length),
+      }),
+  ),
+  password: type('string').narrow(
+    (data, ctx) =>
+      globalThis.Array.from(data).length >= 8 ||
+      ctx.reject({
+        code: 'minLength',
+        rule: 8,
+        actual: globalThis.String(globalThis.Array.from(data).length),
+      }),
+  ),
+})
+
+export type AccountRequest = typeof AccountRequestSchema.infer
+
+export const AccountResponseSchema = type({
+  id: 'number.integer >= 1',
+  email: type('string').narrow(
+    (data, ctx) =>
+      globalThis.Array.from(data).length >= 1 ||
+      ctx.reject({
+        code: 'minLength',
+        rule: 1,
+        actual: globalThis.String(globalThis.Array.from(data).length),
+      }),
+  ),
+  'password?': type('string').narrow(
+    (data, ctx) =>
+      globalThis.Array.from(data).length >= 8 ||
+      ctx.reject({
+        code: 'minLength',
+        rule: 8,
+        actual: globalThis.String(globalThis.Array.from(data).length),
+      }),
+  ),
+})
+
+export type AccountResponse = typeof AccountResponseSchema.infer

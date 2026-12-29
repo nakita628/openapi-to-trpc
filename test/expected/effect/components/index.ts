@@ -5,7 +5,7 @@ export const UserSchema = Schema.Struct({
   name: Schema.String.check(Schema.isMinCodePoints(1)),
 })
 
-export type UserSchema = Schema.Schema.Type<typeof UserSchema>
+export type User = Schema.Schema.Type<typeof UserSchema>
 
 export const PostSchema = Schema.Struct({
   id: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)),
@@ -32,14 +32,48 @@ export const PostSchema = Schema.Struct({
   ),
 })
 
-export type PostSchema = Schema.Schema.Type<typeof PostSchema>
+export type Post = Schema.Schema.Type<typeof PostSchema>
 
 export const CreatePostSchema = Schema.Struct({
   title: Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(200)),
 })
 
-export type CreatePostSchema = Schema.Schema.Type<typeof CreatePostSchema>
+export type CreatePost = Schema.Schema.Type<typeof CreatePostSchema>
+
+export const AccountSchema = Schema.Struct({
+  id: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)).annotate({
+    readOnly: true,
+  }),
+  email: Schema.String.check(Schema.isMinCodePoints(1)),
+  password: Schema.String.check(Schema.isMinCodePoints(8)).annotate({ writeOnly: true }),
+})
+
+export type Account = Schema.Schema.Type<typeof AccountSchema>
 
 export const ErrorSchema = Schema.Struct({ message: Schema.String })
 
-export type ErrorSchema = Schema.Schema.Type<typeof ErrorSchema>
+export type Error = Schema.Schema.Type<typeof ErrorSchema>
+
+export const AccountRequestSchema = Schema.Struct({
+  id: Schema.optionalKey(
+    Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)).annotate({
+      readOnly: true,
+    }),
+  ),
+  email: Schema.String.check(Schema.isMinCodePoints(1)),
+  password: Schema.String.check(Schema.isMinCodePoints(8)).annotate({ writeOnly: true }),
+})
+
+export type AccountRequest = Schema.Schema.Type<typeof AccountRequestSchema>
+
+export const AccountResponseSchema = Schema.Struct({
+  id: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1)).annotate({
+    readOnly: true,
+  }),
+  email: Schema.String.check(Schema.isMinCodePoints(1)),
+  password: Schema.optionalKey(
+    Schema.String.check(Schema.isMinCodePoints(8)).annotate({ writeOnly: true }),
+  ),
+})
+
+export type AccountResponse = Schema.Schema.Type<typeof AccountResponseSchema>

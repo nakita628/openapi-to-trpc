@@ -7,15 +7,15 @@ export const TodoSchema = z.object({
   createdAt: z.iso.datetime({ offset: true }),
 })
 
-export type TodoSchema = z.infer<typeof TodoSchema>
+export type Todo = z.infer<typeof TodoSchema>
 
 export const CreateTodoSchema = z.object({ title: z.string().min(1).max(100) })
 
-export type CreateTodoSchema = z.infer<typeof CreateTodoSchema>
+export type CreateTodo = z.infer<typeof CreateTodoSchema>
 
 export const UpdateTodoSchema = z.object({
   title: z.string().min(1).max(100).exactOptional(),
   done: z.boolean().exactOptional(),
 })
 
-export type UpdateTodoSchema = z.infer<typeof UpdateTodoSchema>
+export type UpdateTodo = z.infer<typeof UpdateTodoSchema>

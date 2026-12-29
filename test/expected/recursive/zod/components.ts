@@ -1,32 +1,26 @@
 import * as z from 'zod'
 
-type CommentType = { body: string; replies?: CommentType[] }
+export type Comment = { body: string; replies?: Comment[] }
 
-export const CommentSchema: z.ZodType<CommentType> = z.object({
+export const CommentSchema: z.ZodType<Comment> = z.object({
   body: z.string(),
   replies: z.array(z.lazy(() => CommentSchema)).exactOptional(),
 })
 
-export type CommentSchema = z.infer<typeof CommentSchema>
-
-type CategoryType = {
+export type Category = {
   name: string
   parent?: z.infer<typeof CategoryRefSchema>
   comments?: z.infer<typeof CommentSchema>[]
 }
 
-export const CategorySchema: z.ZodType<CategoryType> = z.object({
+export const CategorySchema: z.ZodType<Category> = z.object({
   name: z.string(),
   parent: z.lazy(() => CategoryRefSchema).exactOptional(),
   comments: z.array(CommentSchema).exactOptional(),
 })
 
-export type CategorySchema = z.infer<typeof CategorySchema>
+export type CategoryRef = { category?: z.infer<typeof CategorySchema> }
 
-type CategoryRefType = { category?: z.infer<typeof CategorySchema> }
-
-export const CategoryRefSchema: z.ZodType<CategoryRefType> = z.object({
+export const CategoryRefSchema: z.ZodType<CategoryRef> = z.object({
   category: z.lazy(() => CategorySchema).exactOptional(),
 })
-
-export type CategoryRefSchema = z.infer<typeof CategoryRefSchema>

@@ -1,15 +1,13 @@
 import * as v from 'valibot'
 
-type CommentType = { body: string; replies?: CommentType[] | undefined }
+export type Comment = { body: string; replies?: Comment[] | undefined }
 
-export const CommentSchema: v.GenericSchema<CommentType> = v.object({
+export const CommentSchema: v.GenericSchema<Comment> = v.object({
   body: v.string(),
   replies: v.exactOptional(v.array(v.lazy(() => CommentSchema))),
 })
 
-export type CommentSchema = v.InferOutput<typeof CommentSchema>
-
-type CategoryType = {
+export type Category = {
   name: string
   parent?: v.InferOutput<typeof CategoryRefSchema> | undefined
   comments?: v.InferOutput<typeof CommentSchema>[] | undefined
@@ -21,20 +19,16 @@ type CategoryInput = {
   comments?: v.InferInput<typeof CommentSchema>[] | undefined
 }
 
-export const CategorySchema: v.GenericSchema<CategoryInput, CategoryType> = v.object({
+export const CategorySchema: v.GenericSchema<CategoryInput, Category> = v.object({
   name: v.string(),
   parent: v.exactOptional(v.lazy(() => CategoryRefSchema)),
   comments: v.exactOptional(v.array(CommentSchema)),
 })
 
-export type CategorySchema = v.InferOutput<typeof CategorySchema>
-
-type CategoryRefType = { category?: v.InferOutput<typeof CategorySchema> | undefined }
+export type CategoryRef = { category?: v.InferOutput<typeof CategorySchema> | undefined }
 
 type CategoryRefInput = { category?: v.InferInput<typeof CategorySchema> | undefined }
 
-export const CategoryRefSchema: v.GenericSchema<CategoryRefInput, CategoryRefType> = v.object({
+export const CategoryRefSchema: v.GenericSchema<CategoryRefInput, CategoryRef> = v.object({
   category: v.exactOptional(v.lazy(() => CategorySchema)),
 })
-
-export type CategoryRefSchema = v.InferOutput<typeof CategoryRefSchema>

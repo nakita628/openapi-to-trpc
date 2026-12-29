@@ -39,6 +39,7 @@ describe('makeFiles', () => {
       'src/components/index.ts',
       'src/routes/posts.ts',
       'src/routes/user-profiles.ts',
+      'src/routes/accounts.ts',
       'src/routes/index.ts',
     ])
     expect(files[1]?.code.split('\n').slice(0, 4)).toStrictEqual([
@@ -271,6 +272,21 @@ describe('makeFiles content parameters', () => {
     },
   )
 
+  it.each<[string, boolean, boolean, string]>([
+    ['true, which takes any value', true, true, 'include:z.any()'],
+    ['false, which takes none', false, true, 'include:z.never()'],
+    [
+      'false on an optional parameter, which leaves it out',
+      false,
+      false,
+      'include:z.never().exactOptional()',
+    ],
+  ])('keeps a parameter whose schema is %s', (_, schema, required, property) => {
+    expect(itemsProcedure([{ name: 'include', in: 'query', required, schema }])).toBe(
+      `getItems:t.procedure.input(z.object({${property}})).query(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})`,
+    )
+  })
+
   it('fails on a query parameter given by content that is not JSON', () => {
     expect(() =>
       itemsProcedure([{ ...filter, content: { 'text/csv': { schema: { type: 'string' } } } }]),
@@ -314,6 +330,73 @@ const petsRouter = (schema: string, requestBody: RequestBody) =>
     },
     config({ schema }),
   ).find((file) => file.path.endsWith('routes/pets.ts'))?.code
+
+/**
+ * The lines of the router of `POST <route>`, the operation given, with a `Pet` whose `id` is
+ * read-only and `secret` write-only.
+ */
+const directedPetsLines = (route: string, operation: Operation) =>
+  makeFiles(
+    {
+      openapi: '3.1.0',
+      info: { title: 'Pets', version: '1' },
+      paths: { [route]: { post: operation } },
+      components: {
+        schemas: {
+          Pet: {
+            type: 'object',
+            required: ['id', 'name', 'secret'],
+            properties: {
+              id: { type: 'integer', readOnly: true },
+              name: { type: 'string' },
+              secret: { type: 'string', writeOnly: true },
+            },
+          },
+        },
+      },
+    },
+    config({}),
+  )
+    .find((file) => file.path.endsWith('routes/pets.ts'))
+    ?.code.split('\n')
+
+describe('makeFiles read-only and write-only properties', () => {
+  const STUB = ".mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})"
+  const body = {
+    required: true,
+    content: { 'application/json': { schema: { $ref: '#/components/schemas/Pet' } } },
+  } as const
+  const responses = {
+    '200': {
+      description: 'ok',
+      content: { 'application/json': { schema: { $ref: '#/components/schemas/Pet' } } },
+    },
+  } as const
+
+  it('checks a request and a response against the form of the schema each reads', () => {
+    expect(directedPetsLines('/pets', { requestBody: body, responses })).toStrictEqual([
+      "import {initTRPC,TRPCError} from '@trpc/server'",
+      "import {PetRequestSchema,PetResponseSchema} from '../components'",
+      '',
+      'const t=initTRPC.create()',
+      '',
+      'export const petsRouter=t.router({',
+      '/** POST /pets */',
+      `postPets:t.procedure.input(PetRequestSchema).output(PetResponseSchema)${STUB}`,
+    ])
+  })
+
+  it('lets a request leave out a read-only property of a body flattened next to a parameter', () => {
+    const tag = { name: 'tag', in: 'path', required: true, schema: { type: 'string' } } as const
+    expect(
+      directedPetsLines('/pets/{tag}', { parameters: [tag], requestBody: body, responses: {} })?.at(
+        -1,
+      ),
+    ).toBe(
+      `postPetsTag:t.procedure.input(z.object({tag:z.string(),id:z.int().meta({readOnly:true}).exactOptional(),name:z.string(),secret:z.string().meta({writeOnly:true})}))${STUB}`,
+    )
+  })
+})
 
 describe('makeFiles optional input', () => {
   const STUB = ".mutation(()=>{throw new TRPCError({code:'NOT_IMPLEMENTED'})})})"
@@ -434,7 +517,7 @@ describe('makeFiles merged input', () => {
     [
       'a minProperties, which would count the parameters',
       { type: 'object', properties: { note: { type: 'string' } }, minProperties: 1 },
-      'body:z.looseObject({note:z.string().exactOptional()}).refine((val)=>globalThis.Object.keys(val).length>=1)',
+      "body:z.looseObject({note:z.string().exactOptional()}).check((ctx)=>{const val=ctx.value;if(!(globalThis.Object.keys(val).length>=1)){ctx.issues.push({code:'too_small',origin:'object',minimum:1,inclusive:true,input:val,continue:true})}})",
     ],
     [
       'a nullable type, as null could hold no parameter',
@@ -455,7 +538,7 @@ describe('makeFiles merged input', () => {
     [
       'a subschema that names a parameter',
       { type: 'object', properties: { note: { type: 'string' } }, allOf: [{ required: ['id'] }] },
-      'body:z.intersection(z.looseObject({note:z.string().exactOptional()}),z.any().refine((val)=>typeof val!==\'object\'||val===null||globalThis.Array.isArray(val)||z.looseObject({}).refine((val)=>["id"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val).success))',
+      'body:z.intersection(z.looseObject({note:z.string().exactOptional()}),z.any().check((ctx)=>{const val=ctx.value;if(typeof val!==\'object\'||val===null||globalThis.Array.isArray(val))return;const result=z.looseObject({}).refine((val)=>["id"].every((key)=>globalThis.Object.hasOwn(val,key))).safeParse(val);if(!result.success){for(const issue of result.error.issues){ctx.issues.push({...issue,input:ctx.value,continue:true})}}}))',
     ],
     [
       'a discriminator that reads a parameter, as its members are held to it',
@@ -743,7 +826,7 @@ describe('makeFiles code extensions', () => {
 
 export const TagSchema=z.string()
 
-export type TagSchema=z.infer<typeof TagSchema>`,
+export type Tag=z.infer<typeof TagSchema>`,
       `import {initTRPC,TRPCError} from '@trpc/server'
 import * as z from 'zod'
 import {TagSchema} from '../components'
@@ -915,7 +998,7 @@ export const User2Schema=z.object({name:z.string().exactOptional()})`)
         '',
         'export const TextMediaTypeSchema=z.string()',
         '',
-        'export type TextMediaTypeSchema=z.infer<typeof TextMediaTypeSchema>',
+        'export type TextMediaType=z.infer<typeof TextMediaTypeSchema>',
       ].join('\n'),
     )
   })

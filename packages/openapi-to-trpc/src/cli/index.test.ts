@@ -80,6 +80,7 @@ describe('openapi-to-trpc <input>', () => {
       'components',
       'components/index.ts',
       'routers',
+      'routers/accounts.ts',
       'routers/index.ts',
       'routers/posts.ts',
       'routers/user-profiles.ts',

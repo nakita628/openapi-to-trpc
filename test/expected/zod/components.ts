@@ -2,7 +2,7 @@ import * as z from 'zod'
 
 export const UserSchema = z.object({ id: z.uuid(), name: z.string().min(1) })
 
-export type UserSchema = z.infer<typeof UserSchema>
+export type User = z.infer<typeof UserSchema>
 
 export const PostSchema = z.object({
   id: z.int().min(1),
@@ -15,15 +15,39 @@ export const PostSchema = z.object({
     .exactOptional(),
 })
 
-export type PostSchema = z.infer<typeof PostSchema>
+export type Post = z.infer<typeof PostSchema>
 
 export const CreatePostSchema = z.object({ title: z.string().min(1).max(200) })
 
-export type CreatePostSchema = z.infer<typeof CreatePostSchema>
+export type CreatePost = z.infer<typeof CreatePostSchema>
+
+export const AccountSchema = z.object({
+  id: z.int().min(1).meta({ readOnly: true }),
+  email: z.string().min(1),
+  password: z.string().min(8).meta({ writeOnly: true }),
+})
+
+export type Account = z.infer<typeof AccountSchema>
 
 export const ErrorSchema = z.object({ message: z.string() })
 
-export type ErrorSchema = z.infer<typeof ErrorSchema>
+export type Error = z.infer<typeof ErrorSchema>
+
+export const AccountRequestSchema = z.object({
+  id: z.int().min(1).meta({ readOnly: true }).exactOptional(),
+  email: z.string().min(1),
+  password: z.string().min(8).meta({ writeOnly: true }),
+})
+
+export type AccountRequest = z.infer<typeof AccountRequestSchema>
+
+export const AccountResponseSchema = z.object({
+  id: z.int().min(1).meta({ readOnly: true }),
+  email: z.string().min(1),
+  password: z.string().min(8).meta({ writeOnly: true }).exactOptional(),
+})
+
+export type AccountResponse = z.infer<typeof AccountResponseSchema>
 
 export const NotFoundResponse = {
   description: 'Not found',
