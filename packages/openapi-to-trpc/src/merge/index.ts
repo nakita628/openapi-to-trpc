@@ -51,6 +51,11 @@ type Procedure = {
   readonly comment: Edit | undefined
   /** The operation that comment names: `GET /users/{id}`. */
   readonly operation: string | undefined
+  /**
+   * Whether the procedure sits in a type-only wrapper (`….query(…) satisfies T`) and names no
+   * operation: the user's, kept when no generated procedure pairs with it.
+   */
+  readonly owned: boolean
 }
 
 /**
@@ -76,6 +81,9 @@ type Procedure = {
  * - Imports of any other module the generator imports (a library: `@trpc/server`, `zod`,
  *   `effect`): the generated imports, plus the names the file imports from it itself
  *   (`Effect`, `TRPCError`)
+ * - A type-only wrapper around a procedure (`….query(…) satisfies T`) is kept, and the procedure
+ *   inside it updated when it pairs with a generated one; a wrapped procedure that names no
+ *   operation and pairs with none is kept as it is
  * - Everything else: kept. A file without the generated router gets the generated declarations it
  *   does not already have appended.
  *
@@ -279,12 +287,8 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
   const generated = findProcedures(next)
   const procedures = findProcedures(prev)
   const pairs = pairProcedures(procedures, generated, shared)
-  // Only a procedure whose comment names an operation is the generator's: one without it that
-  // no generated procedure takes is the user's, and stays.
   const removed = new Set<ObjectExpression['properties'][number]>(
-    procedures
-      .filter((procedure) => procedure.operation !== undefined && !pairs.has(procedure))
-      .map((procedure) => procedure.property),
+    leavingProcedures(procedures, pairs).map((procedure) => procedure.property),
   )
   const names = keptNames(prev, removed, pairs)
   const taken = new Set(pairs.values())
@@ -320,6 +324,24 @@ function mergeProcedures(prev: Router, next: Router, shared: ReadonlySet<string>
 }
 
 /**
+ * The procedures of the file that go: those no generated procedure pairs with, when they are the
+ * generator's. A procedure whose comment names an operation is; one without the comment is the
+ * user's (a query or a subscription of their own), and stays. In a file where no procedure has
+ * the comment (written before 0.5.2) the comment tells nothing, and a procedure that pairs with
+ * none goes, as it did before. A wrapped procedure without the comment is always the user's.
+ */
+function leavingProcedures(
+  procedures: readonly Procedure[],
+  pairs: ReadonlyMap<Procedure, Procedure>,
+): readonly Procedure[] {
+  const isLegacy = procedures.every((procedure) => procedure.operation === undefined)
+  return procedures.filter(
+    (procedure) =>
+      !pairs.has(procedure) && !procedure.owned && (procedure.operation !== undefined || isLegacy),
+  )
+}
+
+/**
  * The names that stay as they are: every entry of the router but a removed procedure, and but a
  * kept one, which has the name of its generated procedure from here on. A kept entry of the user
  * that has the name a procedure takes now fails the merge: the object would hold two properties
@@ -333,14 +355,25 @@ function keptNames(
   const kept = new Set<ObjectExpression['properties'][number]>(
     Array.from(pairs.keys(), (procedure) => procedure.property),
   )
+  const entries = prev.object.properties.filter(
+    (property) => isPropertyAssignment(property) && !removed.has(property) && !kept.has(property),
+  )
   const names = new Set(
-    prev.object.properties.flatMap((property) =>
-      isPropertyAssignment(property) && !removed.has(property) && !kept.has(property)
-        ? [nameOf(prev.source, property)]
+    entries.flatMap((property) =>
+      isPropertyAssignment(property) ? [nameOf(prev.source, property)] : [],
+    ),
+  )
+  // A key is compared by the name it gives the entry: `'getUsers'` is `getUsers`.
+  const keys = new Set(
+    entries.flatMap((property) =>
+      isPropertyAssignment(property) && property.key.type === 'Literal'
+        ? [String(property.key.value)]
         : [],
     ),
   )
-  const clash = [...pairs.values()].find((update) => names.has(update.name))
+  const clash = [...pairs.values()].find(
+    (update) => names.has(update.name) || keys.has(update.name),
+  )
   if (clash !== undefined) {
     const operation = clash.operation === undefined ? '' : ` (${clash.operation})`
     throw new Error(
@@ -456,8 +489,12 @@ function updateContract(prev: Procedure, next: Procedure): readonly Edit[] {
 function findProcedures(router: Router): readonly Procedure[] {
   const { source, object } = router
   return object.properties.flatMap((property) => {
-    if (!isPropertyAssignment(property) || !isMethodCall(property.value)) return []
-    const { callee } = property.value
+    // A procedure wrapped in a type-only expression (`….query(…) satisfies T`) is the call inside:
+    // the wrapper stays in the file.
+    if (!isPropertyAssignment(property)) return []
+    const value = unwrap(property.value)
+    if (!isMethodCall(value)) return []
+    const { callee } = value
     if (!['query', 'mutation', 'subscription'].includes(callee.property.name)) return []
     const from = triviaStart(router, property)
     // The comment nearest the procedure, among those above it that name an operation.
@@ -477,6 +514,7 @@ function findProcedures(router: Router): readonly Procedure[] {
             ? undefined
             : { start: comment.start, end: comment.end, text },
         operation: text === undefined ? undefined : OPERATION.exec(text)?.groups?.operation,
+        owned: value !== property.value && text === undefined,
       },
     ]
   })

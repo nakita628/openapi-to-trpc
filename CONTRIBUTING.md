@@ -237,7 +237,8 @@ document order, so the name alone does not say whose a resolver is. Without the 
 procedure is matched by name, and refused when that name is a shared one; one that no operation
 takes by name is the user's (a query or a subscription of their own), and is kept: only a
 procedure whose comment names an operation is removed, and a kept one whose name a procedure
-takes fails the merge. Every router file is
+takes fails the merge. In a file where no procedure has the comment (written before 0.5.2), a
+procedure that pairs with none is removed, as before. Every router file is
 merged before the first file is written, so a refused merge leaves the output as it was. Everything else is the user's and kept — resolvers, the
 procedure a chain builds on (middleware), `.use()` / `.meta()`, comments, other router entries,
 other imports and code (a customized `initTRPC`, helpers).
